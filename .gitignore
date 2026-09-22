@@ -1,0 +1,12 @@
+# Build output
+build/
+bin/
+*.o
+
+# User data (keep the folders, not their contents)
+bios/*.bin
+roms/*.gba
+saves/*.sav
+!bios/README.md
+!roms/README.md
+!saves/README.md
