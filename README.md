@@ -73,3 +73,6 @@ The basic idea to build memory will be using 3 layers of function calls.
  * Third, the logic implemented which imitates like hardware.
 
  ### The entire project will follow a similar structure of working out timing -> specify type of action -> hardware implementation.
+ worked on memory bus, backup for rom storage (dma will be later).
+ now on core.
+ 

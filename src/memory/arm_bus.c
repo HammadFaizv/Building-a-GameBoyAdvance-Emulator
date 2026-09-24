@@ -1,5 +1,4 @@
 #include "arm_bus.h"
-// #include arm core
 // Unified memory bus: dispatches CPU reads/writes to BIOS, EWRAM, IWRAM, I/O, palette, VRAM, OAM, ROM or backup memory by address, and models wait-state cycle costs.
 //
 // arm_mem.c, arm_mem.h (bus dispatch/wait-state portions)
@@ -91,7 +90,7 @@ static void arm_access_bus(uint32_t address, uint8_t size, access_type_e at) {
 
 //Memory read
 static uint8_t mem_read_bios(uint32_t address) {
-    if ((address | arm_r.r[15]) < 0x4000)
+    if ((address | arm_registers.r[15]) < 0x4000)
         return bios[address & 0x3fff];
     else
         return bios_op;
@@ -225,7 +224,7 @@ uint32_t arm_readHalfWord(uint32_t address) {
     if (!(a & 0x08000000)) {
         io_open_bus &= ((a >> 24) == 4);
 
-        if (a < 0x4000 && arm_r.r[15] >= 0x4000)
+        if (a < 0x4000 && arm_registers.r[15] >= 0x4000)
             value = bios_op     & 0xffff;
         else if (IS_OPEN_BUS(a) || io_open_bus)
             value = arm_pipe[1] & 0xffff;
@@ -247,7 +246,7 @@ uint32_t arm_readWord(uint32_t address) {
     if (!(a & 0x08000000)) {
         io_open_bus &= ((a >> 24) == 4);
 
-        if (a < 0x4000 && arm_r.r[15] >= 0x4000)
+        if (a < 0x4000 && arm_registers.r[15] >= 0x4000)
             value = bios_op;
         else if (IS_OPEN_BUS(a) || io_open_bus)
             value = arm_pipe[1];

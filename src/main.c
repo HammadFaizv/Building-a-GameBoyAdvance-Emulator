@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "memory/arm_bus.h"
 #include "util/common.h"
 
 const int64_t max_rom_size = 32 * 1024 * 1024;
@@ -47,5 +48,7 @@ int main(int argc, char *argv[]) {
     fread(bios, 16384, 1, bios_image);
     fclose(bios_image);
     
+    printf("Bios loaded suceess\n");
+
     return 0;
 }

@@ -12,7 +12,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//Decode and execute one Thumb-encoded instruction.
-void cpu_thumb_step(uint16_t opcode);
+#include "../memory/arm_bus.h"
+#include "cpu.h"
+
+extern void (*thumb_proc[2048])();
+
+void thumb_proc_init();
 
 #endif

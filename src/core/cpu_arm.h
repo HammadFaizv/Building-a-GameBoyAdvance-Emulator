@@ -4,15 +4,16 @@
 /*
  * Decoder and executor for the 32-bit ARM instruction set.
  *
- * arm.c (ARM opcode handlers)
- *
- * TEMPLATE ONLY: structure and public API surface, no logic ported yet.
  */
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
-//Decode and execute one ARM-encoded instruction.
-void cpu_arm_step(uint32_t opcode);
+extern void (*arm_proc[2][4096])();
+
+void arm_proc_fill(void (**arr)(void), void (*proc)(void), int32_t size);
+void arm_proc_set(void (**arr)(), void (*proc)(), uint32_t op, uint32_t mask, int32_t bits);
+void arm_proc_init(void);
 
 #endif

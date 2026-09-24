@@ -12,13 +12,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//Enter an exception: bank registers, adjust the return address, and jump to `vector_address` in `mode`.
-void cpu_exception(uint32_t vector_address, uint8_t mode);
+#include "cpu.h"
 
-//Raise a CPU IRQ exception if interrupts are enabled and a requested interrupt is pending.
-void cpu_check_irq(void);
+//Interrupt addresses
+#define ARM_VEC_RESET   0x00 //Reset
+#define ARM_VEC_UND     0x04 //Undefined
+#define ARM_VEC_SVC     0x08 //Supervisor Call
+#define ARM_VEC_PABT    0x0c //Prefetch Abort
+#define ARM_VEC_DABT    0x10 //Data Abort
+#define ARM_VEC_ADDR26  0x14 //Address exceeds 26 bits (legacy)
+#define ARM_VEC_IRQ     0x18 //IRQ
+#define ARM_VEC_FIQ     0x1c //Fast IRQ
 
-//Called by the PPU/timers/DMA/serial to request a specific interrupt.
-void cpu_request_irq(uint16_t irq_flag);
+void arm_int(uint32_t address, int8_t mode);
+void arm_check_irq();
+void arm_reset();
+void arm_und();
 
 #endif

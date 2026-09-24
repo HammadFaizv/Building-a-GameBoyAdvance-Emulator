@@ -8,9 +8,11 @@
  *
  */
 
- #include <stdio.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdbool.h>
+
+#include "../core/cpu.h"
 
 extern uint8_t *bios;
 extern uint8_t *wram;
@@ -31,6 +33,11 @@ extern uint32_t bios_op;
 extern int64_t cart_rom_size;
 extern uint32_t cart_rom_mask;
 extern uint16_t eeprom_idx;
+
+typedef enum {
+    NON_SEQ,
+    SEQUENTIAL
+} access_type_e;
 
 uint8_t arm_readByte(uint32_t address);
 uint32_t arm_readHalfWord(uint32_t address);
