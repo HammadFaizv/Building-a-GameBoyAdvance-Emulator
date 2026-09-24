@@ -12,4 +12,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+static uint32_t to_pow2(uint32_t val) {
+    val--;
+
+    val |= (val >>  1);
+    val |= (val >>  2);
+    val |= (val >>  4);
+    val |= (val >>  8);
+    val |= (val >> 16);
+
+    return val + 1;
+}
+
 #endif

@@ -1,17 +1,16 @@
 #include "dma.h"
+#include "arm_bus.h"
 
-// DMA channels 0-3: memory-to-memory/memory-to-I/O transfers triggered by CPU writes to the DMA control registers or by PPU/timer/FIFO events.
-//
-// dma.c, dma.h
+// #include "arm from core"
+// #include io
+// #include sound
 
-void dma_init(void) {
-    //TODO: implement
+//TODO: Timing - DMA
+
+void dma_transfer(dma_timing_e timing) {
+    
 }
 
-void dma_transfer(uint8_t trigger_condition) {
-    //TODO: implement
-}
+void dma_transfer_fifo(uint8_t ch) {
 
-void dma_write_control(uint8_t channel, uint16_t value) {
-    //TODO: implement
 }

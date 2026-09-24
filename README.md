@@ -62,3 +62,14 @@ Suggested order, each step keeping the tree building:
 6. `apu/*` — audio.
 7. `platform/*`, `main.c` — SDL wiring and the top-level run loop, including
    the real-time frame limiter already added to `main.c`.
+
+
+# Implementation
+
+1. Memory:
+The basic idea to build memory will be using 3 layers of function calls.
+ * The first layer of functions will explain the timing (memory operation cost)
+ * Second will be calling the specific memory type (vram, wram, eeprom)
+ * Third, the logic implemented which imitates like hardware.
+
+ ### The entire project will follow a similar structure of working out timing -> specify type of action -> hardware implementation.
