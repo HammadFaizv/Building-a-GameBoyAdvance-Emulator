@@ -2,23 +2,43 @@
 #define GBA_IO_KEYPAD_H
 
 /*
- * Keypad input register (KEYINPUT) and optional keypad IRQ condition.
- *
- * main.c (key_input handling), io.c
- *
- * TEMPLATE ONLY: structure and public API surface, no logic ported yet.
+ * Keypad registers (0x04000130-0x04000133): KEYINPUT, the button state the
+ * game reads, and KEYCNT, the keypad interrupt condition. Platform code reports
+ * button changes through keypad_set_button; which host key maps to which
+ * button is decided in platform/input.c.
  */
 
 #include <stdint.h>
 #include <stdbool.h>
 
-//Reset the keypad register to all-buttons-released.
+#include "io_regs.h"
+
+// KEYINPUT bits. The register is active low: a cleared bit means pressed.
+#define BTN_A    (1 << 0)
+#define BTN_B    (1 << 1)
+#define BTN_SEL  (1 << 2)
+#define BTN_STA  (1 << 3)
+#define BTN_R    (1 << 4)
+#define BTN_L    (1 << 5)
+#define BTN_U    (1 << 6)
+#define BTN_D    (1 << 7)
+#define BTN_RT   (1 << 8)
+#define BTN_LT   (1 << 9)
+
+#define BTN_ALL  0x3ff
+
+// KEYCNT: bits 0-9 select buttons, then:
+#define KEYCNT_IRQ  (1 << 14)
+#define KEYCNT_AND  (1 << 15) // IRQ when all selected buttons are held (else any)
+
+extern io_reg key_input;
+extern io_reg key_cnt;
+
 void keypad_init(void);
 
-//Update the raw pressed/released state for all buttons.
-void keypad_set_state(uint16_t buttons_mask);
+void keypad_set_button(uint16_t button, bool pressed);
 
-//Return the current KEYINPUT register value.
-uint16_t keypad_read(void);
+uint8_t keypad_read(uint32_t address);
+void keypad_write(uint32_t address, uint8_t value);
 
 #endif

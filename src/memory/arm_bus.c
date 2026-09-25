@@ -1,7 +1,7 @@
 #include "arm_bus.h"
+#include "../io/io_regs.h"
+#include "../debug/debugger.h"
 // Unified memory bus: dispatches CPU reads/writes to BIOS, EWRAM, IWRAM, I/O, palette, VRAM, OAM, ROM or backup memory by address, and models wait-state cycle costs.
-//
-// arm_mem.c, arm_mem.h (bus dispatch/wait-state portions)
 
 #define EEPROM_WRITE 2
 #define EEPROM_READ 3
@@ -66,9 +66,9 @@ static void arm_access(uint32_t address, access_type_e at) {
     // check cartridge region
     if (address & 0x08000000) {
         if (at == NON_SEQ)
-            cycles += ws_n[(address >> 25) & 3];
+            cycles += waitState_nsq[(address >> 25) & 3];
         else
-            cycles += ws_s[(address >> 25) & 3];
+            cycles += waitState_sq[(address >> 25) & 3];
     } else if ((address >> 24) == 2) {
         cycles += 2;
     }
@@ -90,7 +90,7 @@ static void arm_access_bus(uint32_t address, uint8_t size, access_type_e at) {
 
 //Memory read
 static uint8_t mem_read_bios(uint32_t address) {
-    if ((address | arm_registers.r[15]) < 0x4000)
+    if ((address | arm_registers.reg[15]) < 0x4000)
         return bios[address & 0x3fff];
     else
         return bios_op;
@@ -210,6 +210,8 @@ uint8_t arm_readByte(uint32_t address) {
             value = arm_pipe[1];
     }
 
+    if (dbg_watch_active) dbg_on_mem_read(address, 1, value);
+
     return value;
 }
 
@@ -224,13 +226,17 @@ uint32_t arm_readHalfWord(uint32_t address) {
     if (!(a & 0x08000000)) {
         io_open_bus &= ((a >> 24) == 4);
 
-        if (a < 0x4000 && arm_registers.r[15] >= 0x4000)
+        if (a < 0x4000 && arm_registers.reg[15] >= 0x4000)
             value = bios_op     & 0xffff;
         else if (IS_OPEN_BUS(a) || io_open_bus)
             value = arm_pipe[1] & 0xffff;
     }
 
-    return ROR(value, s << 3);
+    value = ROR(value, s << 3);
+
+    if (dbg_watch_active) dbg_on_mem_read(a, 2, value);
+
+    return value;
 }
 
 uint32_t arm_readWord(uint32_t address) {
@@ -246,13 +252,17 @@ uint32_t arm_readWord(uint32_t address) {
     if (!(a & 0x08000000)) {
         io_open_bus &= ((a >> 24) == 4);
 
-        if (a < 0x4000 && arm_registers.r[15] >= 0x4000)
+        if (a < 0x4000 && arm_registers.reg[15] >= 0x4000)
             value = bios_op;
         else if (IS_OPEN_BUS(a) || io_open_bus)
             value = arm_pipe[1];
     }
 
-    return ROR(value, s << 3);
+    value = ROR(value, s << 3);
+
+    if (dbg_watch_active) dbg_on_mem_read(a, 4, value);
+
+    return value;
 }
 
 uint8_t arm_readByte_nsq(uint32_t address) {
@@ -459,6 +469,8 @@ void arm_writeByte(uint32_t address, uint8_t value) {
 
     if (ah == 7) return; //OAM doesn't supposrt 8 bits writes
 
+    if (dbg_watch_active) dbg_on_mem_write(address, 1, value);
+
     if (ah > 4 && ah < 8) {
         arm_decode_write(address + 0, 0, value);
         arm_decode_write(address + 1, 1, value);
@@ -470,12 +482,16 @@ void arm_writeByte(uint32_t address, uint8_t value) {
 void arm_writeHalfWord(uint32_t address, uint16_t value) {
     uint32_t a = address & ~1;
 
+    if (dbg_watch_active) dbg_on_mem_write(a, 2, value);
+
     arm_decode_write(a | 0, 0, (uint8_t)(value >> 0));
     arm_decode_write(a | 1, 1, (uint8_t)(value >> 8));
 }
 
 void arm_writeWord(uint32_t address, uint32_t value) {
     uint32_t a = address & ~3;
+
+    if (dbg_watch_active) dbg_on_mem_write(a, 4, value);
 
     arm_decode_write(a | 0, 0, (uint8_t)(value >>  0));
     arm_decode_write(a | 1, 1, (uint8_t)(value >>  8));

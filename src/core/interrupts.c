@@ -1,4 +1,5 @@
 #include "interrupts.h"
+#include "../debug/debugger.h"
 
 // Exception/interrupt entry: reset, undefined instruction, SWI, prefetch abort, IRQ and FIQ vectoring, plus IRQ request checking against IE/IF/IME.
 
@@ -48,6 +49,8 @@ void arm_int(uint32_t address, int8_t mode) {
     arm_registers.reg[15] = address;
 
     arm_load_pipe();
+
+    if (dbg_enabled) dbg_on_exception(address);
 }
 
 void arm_check_irq() {

@@ -15,8 +15,11 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "memory/arm_bus.h"
+#include "debug/debugger.h"
+#include "platform/input.h"
 #include "util/common.h"
 
 const int64_t max_rom_size = 32 * 1024 * 1024;
@@ -26,16 +29,40 @@ char rom_save_path[4096];
 #define GBA_CPU_HZ   16777216.0
 #define CYCLES_PER_FRAME   280896.0 // 228 scanline per frames * 1232 cycles per scanlines
 
- // arg:  ./GameBoyAdvance /path/to/rom.gba
+ // arg:  ./GameBoyAdvance [-d] /path/to/rom.gba
+ //       -d  start in the debugger, paused before the first instruction
 int main(int argc, char *argv[]) {
     printf("====GameBoy Advance Emulator====\n");
     
     arm_init(); // initialize the processor
 
-    if(argc < 2) {
-        printf("Error: Invalid arguments\nSpecify ROM file.\n");
+    const char *rom_path = NULL;
+    bool debug = false;
+
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-d"))
+            debug = true;
+        else
+            rom_path = argv[i];
+    }
+
+    if (!rom_path) {
+        printf("Error: Invalid arguments\nUsage: %s [-d] rom.gba\n", argv[0]);
         return 0;
     }
+
+    if (debug) {
+        dbg_init();
+        dbg_request_break();
+    }
+
+    // Key bindings live next to the ROM: roms/game.gba -> roms/keybinds.cfg
+    char config_path[4096];
+    const char *slash = strrchr(rom_path, '/');
+    int dir_len = slash ? (int)(slash - rom_path + 1) : 0;
+
+    snprintf(config_path, sizeof(config_path), "%.*s%s", dir_len, rom_path, INPUT_CONFIG_NAME);
+    input_load_bindings(config_path);
     // first step is open bios
     FILE *bios_image;
     bios_image = fopen("../bios/gba_bios.bin", "rb");

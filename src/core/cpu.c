@@ -1,6 +1,11 @@
 #include "cpu.h"
+#include "../debug/debugger.h"
+#include "../io/keypad.h"
+#include "../io/timer.h"
 #include "cpu_arm.h"
 #include "cpu_thumb.h"
+
+#include "../io/io_regs.h"
 // CPU core state: registers, CPSR/SPSR, mode banking, pipeline, and the top-level fetch/decode/execute dispatch loop.
 
 arm_regs_t arm_registers;
@@ -272,27 +277,27 @@ static uint16_t arm_fetch_halfword(access_type_e at) {
         case 0x8:
         case 0x9:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_t16[0];
+                arm_cycles += waitState_nsq_t16[0];
             else
-                arm_cycles += ws_s_t16[0];
+                arm_cycles += waitState_sq_t16[0];
 
             return *(uint16_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
         case 0xa:
         case 0xb:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_t16[1];
+                arm_cycles += waitState_nsq_t16[1];
             else
-                arm_cycles += ws_s_t16[1];
+                arm_cycles += waitState_sq_t16[1];
 
             return *(uint16_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
         case 0xc:
         case 0xd:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_t16[2];
+                arm_cycles += waitState_nsq_t16[2];
             else
-                arm_cycles += ws_s_t16[2];
+                arm_cycles += waitState_sq_t16[2];
 
             return *(uint16_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
@@ -316,27 +321,27 @@ static uint32_t arm_fetch_word(access_type_e at) {
         case 0x8:
         case 0x9:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_arm[0];
+                arm_cycles += waitState_nsq_arm[0];
             else
-                arm_cycles += ws_s_arm[0];
+                arm_cycles += waitState_sq_arm[0];
 
             return *(uint32_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
         case 0xa:
         case 0xb:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_arm[1];
+                arm_cycles += waitState_nsq_arm[1];
             else
-                arm_cycles += ws_s_arm[1];
+                arm_cycles += waitState_sq_arm[1];
 
             return *(uint32_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
         case 0xc:
         case 0xd:
             if (at == NON_SEQ)
-                arm_cycles += ws_n_arm[2];
+                arm_cycles += waitState_nsq_arm[2];
             else
-                arm_cycles += ws_s_arm[2];
+                arm_cycles += waitState_sq_arm[2];
 
             return *(uint32_t *)(rom + (arm_registers.reg[15] & 0x1ffffff));
 
@@ -411,11 +416,11 @@ void arm_cycles_s_to_n() {
         uint8_t idx = (arm_registers.reg[15] >> 25) & 3;
 
         if (arm_in_thumb()) {
-            arm_cycles -= ws_s_t16[idx];
-            arm_cycles += ws_n_t16[idx];
+            arm_cycles -= waitState_sq_t16[idx];
+            arm_cycles += waitState_nsq_t16[idx];
         } else {
-            arm_cycles -= ws_s_arm[idx];
-            arm_cycles += ws_n_arm[idx];
+            arm_cycles -= waitState_sq_arm[idx];
+            arm_cycles += waitState_nsq_arm[idx];
         }
     }
 }
@@ -436,7 +441,8 @@ void arm_init() {
     arm_proc_init();
     thumb_proc_init();
 
-    key_input.w = 0x3ff;
+    keypad_init();
+    timer_init();
     wait_cnt.w  = 0;
     arm_cycles  = 0;
 
@@ -498,6 +504,8 @@ static void arm_step() {
 
 void arm_exec(uint32_t target_cycles) {
     if (int_halt) {
+        if (dbg_enabled) dbg_while_halted();
+
         timers_clock(target_cycles);
 
         return;
@@ -505,6 +513,8 @@ void arm_exec(uint32_t target_cycles) {
 
     while (arm_cycles < target_cycles) {
         uint32_t cycles = arm_cycles;
+
+        if (dbg_enabled) dbg_before_instruction();
 
         arm_op      = arm_pipe[0];
         arm_pipe[0] = arm_pipe[1];

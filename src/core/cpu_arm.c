@@ -594,10 +594,6 @@ void arm_bkpt() {
     arm_int(ARM_VEC_PABT, ARM_ABT);
 }
 
-void t16_bkpt() {
-    arm_int(ARM_VEC_PABT, ARM_ABT);
-}
-
 //Branch with Link
 static void arm_bl() {
     int32_t imm = arm_op;

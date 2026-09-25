@@ -13,6 +13,7 @@
 #include <stdbool.h>
 
 #include "cpu.h"
+#include "../io/io_regs.h"
 
 //Interrupt addresses
 #define ARM_VEC_RESET   0x00 //Reset

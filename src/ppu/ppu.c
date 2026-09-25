@@ -1,4 +1,5 @@
 #include "ppu.h"
+#include "../debug/debugger.h"
 
 // PPU scanline scheduler: advances the CPU one scanline at a time, generates HBlank/VBlank/VCount IRQs and DMA triggers, and presents the finished frame.
 //
@@ -13,5 +14,6 @@ void ppu_uninit(void) {
 }
 
 void ppu_run_frame(void) {
-    //TODO: implement
+    //TODO: implement. At the start of each scanline: if (dbg_enabled) dbg_on_scanline(line);
+    //      at the start of its HBlank:               if (dbg_enabled) dbg_on_hblank(line);
 }

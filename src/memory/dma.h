@@ -4,8 +4,6 @@
 /*
  * DMA channels 0-3: memory-to-memory/memory-to-I/O transfers triggered by CPU writes to the DMA control registers or by PPU/timer/FIFO events.
  *
- * dma.c, dma.h
- *
  */
 
 #include <stdlib.h>
@@ -23,10 +21,10 @@ typedef enum {
     SPECIAL     = 3
 } dma_timing_e;
 
-uint32_t dma_src_addr[4];
-uint32_t dma_dst_addr[4];
+extern uint32_t dma_src_addr[4];
+extern uint32_t dma_dst_addr[4];
 
-uint32_t dma_count[4];
+extern uint32_t dma_count[4];
 
 void dma_transfer(dma_timing_e timing);
 void dma_transfer_fifo(uint8_t ch);

@@ -30,13 +30,17 @@ GameBoyAdvance/
     │   ├── noise_channel       PSG channel 4 (LFSR noise)
     │   └── fifo_channel        Direct Sound FIFO A/B
     ├── io/                Memory-mapped registers
-    │   ├── io_regs             DISPCNT/DISPSTAT/BGxCNT/etc. register file
-    │   ├── timer                Timers 0-3
-    │   └── keypad                KEYINPUT
+    │   ├── io_regs             I/O register file; routes timer/keypad ranges below
+    │   ├── timer                Timers 0-3 (TMxCNT registers, prescaler, cascade, IRQ)
+    │   └── keypad                KEYINPUT/KEYCNT, keypad IRQ
     ├── platform/          SDL-specific frontend (kept isolated from core)
     │   ├── video_frontend       Window/renderer/texture
     │   ├── audio_frontend       Audio device
+    │   ├── input                 Keyboard -> button bindings from keybinds.cfg
     │   └── timing                Real-time frame pacing (16.78MHz clock)
+    ├── debug/             Interactive debugger (see below)
+    │   ├── debugger         Breakpoints, stepping, watchpoints, event catches, prompt
+    │   └── disasm           ARM/Thumb disassembler
     └── util/
         ├── common.h            Shared includes/typedefs
         └── logo.h              Startup ASCII banner
@@ -48,6 +52,32 @@ GameBoyAdvance/
 make        # builds bin/GameBoyAdvance
 make clean  # removes build/ and bin/
 ```
+
+## Debugging
+
+```sh
+bin/GameBoyAdvance -d roms/game.gba
+```
+
+`-d` starts paused before the first instruction; Ctrl+C breaks back into the
+`(gba)` prompt while running (press it twice to force-quit). Type `help` for
+the full command list. Common ones:
+
+```
+b 8000100          breakpoint              s / n / finish   step into / over / out
+watch 3007ff0 4 w  stop on write           c                continue
+catch vblank       stop on an event        r, bt, io        registers, call stack, I/O
+x sp 8, dis        examine / disassemble   set r0 5         change a register
+```
+
+Addresses are hex by default. Watchpoints and event catches stop at the next
+instruction boundary, after the triggering instruction has finished. The SDL
+window does not refresh while the prompt is open.
+
+Each subsystem reports to the debugger from one choke point, behind a single
+`if (dbg_enabled)` check: the `arm_exec` loop, the bus read/write functions,
+`arm_int`, DMA start, and (once ported) the PPU scanline loop and timer
+overflow.
 
 ## Porting checklist
 

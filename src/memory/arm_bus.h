@@ -25,6 +25,7 @@ extern uint8_t *eeprom;
 extern uint8_t *sram;
 extern uint8_t *flash;
 
+extern uint32_t flash_bank;
 extern bool flash_used;
 extern bool eeprom_used;
 
