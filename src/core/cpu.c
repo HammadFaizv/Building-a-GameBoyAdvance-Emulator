@@ -2,6 +2,7 @@
 #include "../debug/debugger.h"
 #include "../io/keypad.h"
 #include "../io/timer.h"
+#include "../apu/apu.h"
 #include "cpu_arm.h"
 #include "cpu_thumb.h"
 
@@ -443,6 +444,7 @@ void arm_init() {
 
     keypad_init();
     timer_init();
+    apu_init(&apu);
     wait_cnt.w  = 0;
     arm_cycles  = 0;
 

@@ -12,16 +12,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//Advance the wave channel by `cycles` cycles.
-void wave_channel_clock(uint32_t cycles);
+typedef struct {
+    uint16_t control_register;
+    uint16_t length_volume_register;
+    uint16_t frequency_register;
+    uint8_t wave_ram[16]; // 32 4-bit samples packed into 16 bytes
+    
+    // Internal state
+    bool enabled;
+    uint16_t timer;
+    uint8_t sample_index;
+    bool bank_switch;
+} WaveChannel;
 
-//Restart wave channel playback.
-void wave_channel_trigger(void);
-
-//Reset the read position/sample count for the configured bank size.
-void wave_channel_reset_position(void);
-
-//Return the channel's current output sample.
-int16_t wave_channel_sample(void);
+void wave_channel_reset(WaveChannel *channel);
+void wave_channel_clock_length(WaveChannel *channel);
+int8_t wave_channel_get_sample(WaveChannel *channel);
 
 #endif

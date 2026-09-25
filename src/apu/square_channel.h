@@ -12,13 +12,25 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//Advance square channel 0 or 1 by `cycles` cycles (envelope, sweep, length).
-void square_channel_clock(uint8_t channel, uint32_t cycles);
+typedef struct {
+    uint16_t sweep_register;
+    uint16_t control_register;
+    uint16_t frequency_register;
+    
+    // Internal state
+    bool enabled;
+    uint16_t timer;
+    uint8_t duty_step;
+    uint8_t envelope_volume;
+    uint8_t envelope_timer;
+    uint16_t sweep_timer;
+    uint16_t current_frequency;
+} SquareChannel;
 
-//Restart a square channel (handles the SOUNDxCNT_H trigger bit).
-void square_channel_trigger(uint8_t channel);
-
-//Return the channel's current output sample.
-int16_t square_channel_sample(uint8_t channel);
+void square_channel_reset(SquareChannel *channel);
+void square_channel_clock_length(SquareChannel *channel);
+void square_channel_clock_envelope(SquareChannel *channel);
+void square_channel_clock_sweep(SquareChannel *channel);
+int8_t square_channel_get_sample(SquareChannel *channel);
 
 #endif

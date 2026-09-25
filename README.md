@@ -53,6 +53,16 @@ make        # builds bin/GameBoyAdvance
 make clean  # removes build/ and bin/
 ```
 
+## Running
+
+```sh
+bin/GameBoyAdvance roms/game.gba
+```
+
+Needs `bios/gba_bios.bin`. Saves are written to `saves/<rom name>.sav` when the
+window is closed, and loaded from there on the next start. Controls come from
+`keybinds.cfg` in the ROM's folder (see `roms/keybinds.cfg`).
+
 ## Debugging
 
 ```sh

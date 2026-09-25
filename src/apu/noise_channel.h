@@ -12,13 +12,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//Advance the noise channel by `cycles` cycles (LFSR shift, envelope, length).
-void noise_channel_clock(uint32_t cycles);
+typedef struct {
+    uint16_t length_envelope_register;
+    uint16_t frequency_register;
+    
+    // Internal state
+    bool enabled;
+    uint16_t timer;
+    uint16_t lfsr; // Linear Feedback Shift Register
+    uint8_t envelope_volume;
+    uint8_t envelope_timer;
+} NoiseChannel;
 
-//Restart the noise channel and reseed the LFSR.
-void noise_channel_trigger(void);
-
-//Return the channel's current output sample.
-int16_t noise_channel_sample(void);
+void noise_channel_reset(NoiseChannel *channel);
+void noise_channel_clock_length(NoiseChannel *channel);
+void noise_channel_clock_envelope(NoiseChannel *channel);
+int8_t noise_channel_get_sample(NoiseChannel *channel);
 
 #endif

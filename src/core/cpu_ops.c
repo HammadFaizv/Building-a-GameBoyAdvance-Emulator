@@ -96,7 +96,7 @@ void arm_logic_set(arm_data_t op, uint32_t res) {
 }
 
 void arm_logic(arm_data_t op, arm_logic_e inst) {
-    uint32_t res;
+    uint32_t res = 0;
 
     switch (inst) {
         case AND: res = op.lhs &  op.rhs; break;

@@ -4,7 +4,7 @@
 #include "io_regs.h"
 #include "../debug/debugger.h"
 #include "../memory/dma.h"
-#include "../apu/fifo_channel.h"
+#include "../apu/apu.h"
 
 tmr_t tmr[4];
 
@@ -87,16 +87,16 @@ void timers_clock(uint32_t cycles) {
 
             if (((snd_pcm_vol.w >> 10) & 1) == idx) {
                 //DMA Sound A FIFO
-                fifo_a_load();
+                fifo_channel_trigger_dma(&apu.fifo_a);
 
-                if (fifo_a_len <= 0x10) dma_transfer_fifo(1);
+                if (apu.fifo_a.size <= 0x10) dma_transfer_fifo(1);
             }
 
             if (((snd_pcm_vol.w >> 14) & 1) == idx) {
                 //DMA Sound B FIFO
-                fifo_b_load();
+                fifo_channel_trigger_dma(&apu.fifo_b);
 
-                if (fifo_b_len <= 0x10) dma_transfer_fifo(2);
+                if (apu.fifo_b.size <= 0x10) dma_transfer_fifo(2);
             }
         }
 

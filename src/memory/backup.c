@@ -24,7 +24,7 @@ void backup_detect_type() {
     }
 }
 
-void backup_load(const char *path) {
+void backup_load_mem(const char *path) {
     backup_detect_type();
 
     FILE *f = fopen(path, "rb");
@@ -37,7 +37,7 @@ void backup_load(const char *path) {
     fclose(f);
 }
 
-void backup_save(const char *path) {
+void backup_save_mem(const char *path) {
     FILE *f = fopen(path, "wb");
     if(!f) return;
     if(flash_used) fwrite(flash, 1, 0x20000, f);

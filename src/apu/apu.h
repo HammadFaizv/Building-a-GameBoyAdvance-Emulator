@@ -2,29 +2,63 @@
 #define GBA_APU_APU_H
 
 /*
+ *
  * Master audio unit: per-cycle clocking of all sound channels, mixing into the output ring buffer, and master volume/enable (SOUNDCNT) registers.
  *
- * sound.c (sound_clock, sound_mix, sound_buffer_wrap)
- *
- * TEMPLATE ONLY: structure and public API surface, no logic ported yet.
  */
 
 #include <stdint.h>
-#include <stdbool.h>
 
-//Allocate the mixing ring buffer and reset channel state.
-void apu_init(void);
+#include "square_channel.h"
+#include "wave_channel.h"
+#include "noise_channel.h"
+#include "fifo_channel.h"
 
-//Release audio resources.
-void apu_uninit(void);
+#define APU_SAMPLE_RATE     32768
+#define APU_SAMPLE_CYCLES   (16777216 / APU_SAMPLE_RATE) // CPU cycles per output sample
+#define APU_CHANNELS        2                            // interleaved L/R
+#define APU_DEVICE_SAMPLES  512                          // samples per SDL callback (~16ms)
+#define APU_BUFFER_SIZE     (APU_DEVICE_SAMPLES * 16 * 2) // ring buffer entries, power of two
+#define APU_BUFFER_MASK     (APU_BUFFER_SIZE - 1)
 
-//Advance all sound channels by `cycles` CPU clock cycles.
-void apu_clock(uint32_t cycles);
+typedef struct {
+    uint16_t sound_cnt_l; // PSG volume and panning
+    uint16_t sound_cnt_h; // Direct Sound volume and timer selection
+    uint16_t sound_cnt_x; // Master enable
+    
+    SquareChannel square1;
+    SquareChannel square2;
+    WaveChannel wave3;
+    NoiseChannel noise4;
+    
+    FifoChannel fifo_a;
+    FifoChannel fifo_b;
+    
+    uint32_t sequencer_cycles;
+    uint32_t sample_cycles;
 
-//SDL audio callback: fill `stream` with `len` bytes mixed from the ring buffer.
-void apu_mix(void *userdata, uint8_t *stream, int32_t len);
+    // Most recent output sample
+    int16_t left_out;
+    int16_t right_out;
 
-//Prevent the mix ring-buffer read/write cursors from overflowing; call once per frame.
-void apu_buffer_wrap(void);
+    // Ring buffer between the emulation thread (writes, apu_clock) and the
+    // SDL audio thread (reads, apu_mix). Cursors only grow; apu_buffer_wrap
+    // folds them back before they overflow.
+    int16_t  buffer[APU_BUFFER_SIZE];
+    uint32_t write_cursor;
+    uint32_t play_cursor;
+} APU;
+
+extern APU apu;
+
+void apu_init(APU *apu);
+void apu_clock(APU *apu, uint32_t cpu_cycles);
+void apu_write_register(APU *apu, uint32_t address, uint16_t data);
+
+// SDL audio callback: pass &apu as the userdata.
+void apu_mix(void *userdata, uint8_t *stream, int len);
+
+// Call once per frame.
+void apu_buffer_wrap(APU *apu);
 
 #endif

@@ -4,9 +4,6 @@
 /*
  * Decoder and executor for the 16-bit Thumb instruction set.
  *
- * arm.c (Thumb opcode handlers)
- *
- * TEMPLATE ONLY: structure and public API surface, no logic ported yet.
  */
 
 #include <stdint.h>

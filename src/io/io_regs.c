@@ -1,7 +1,7 @@
 #include "io_regs.h"
 #include "../core/cpu.h"
 #include "../memory/dma.h"
-#include "../apu/fifo_channel.h"
+#include "../apu/apu.h"
 #include "timer.h"
 #include "keypad.h"
 
@@ -258,24 +258,29 @@ static void dma_load(uint8_t ch, uint8_t value) {
 }
 
 static void snd_reset_state(uint8_t ch, bool enb) {
-    if (enb) {
-        snd_ch_state[ch].phase       = false;
-        snd_ch_state[ch].samples     = 0;
-        snd_ch_state[ch].length_time = 0;
-        snd_ch_state[ch].sweep_time  = 0;
-        snd_ch_state[ch].env_time    = 0;
+    if (!enb) return;
 
-        if (ch == 2) wave_reset();
-
-        if (ch == 3) {
-            if (noise_ch.ctrl.w & NOISE_7)
-                snd_ch_state[ch].lfsr = 0x007f;
-            else
-                snd_ch_state[ch].lfsr = 0x7fff;
-        }
-
-        snd_psg_enb.w |=  (1 << ch);
+    switch (ch) {
+        case 0:
+            square_channel_reset(&apu.square1);
+            apu.square1.enabled = true;
+        break;
+        case 1:
+            square_channel_reset(&apu.square2);
+            apu.square2.enabled = true;
+        break;
+        case 2:
+            wave_channel_reset(&apu.wave3);
+            apu.wave3.enabled = true;
+        break;
+        case 3:
+            noise_channel_reset(&apu.noise4);
+            if (noise_ch.ctrl.w & NOISE_7) apu.noise4.lfsr = 0x007f;
+            apu.noise4.enabled = true;
+        break;
     }
+
+    snd_psg_enb.w |= (1 << ch);
 }
 
 void io_write(uint32_t address, uint8_t value) {
@@ -582,8 +587,8 @@ void io_write(uint32_t address, uint8_t value) {
         case 0x04000083:
             snd_pcm_vol.b.b1 = value;
 
-            if (value & 0x08) fifo_a_len = 0;
-            if (value & 0x80) fifo_b_len = 0;
+            if (value & 0x08) fifo_channel_reset(&apu.fifo_a);
+            if (value & 0x80) fifo_channel_reset(&apu.fifo_b);
         break;
         case 0x04000084:
             snd_psg_enb.b.b0 &=          0xf;
