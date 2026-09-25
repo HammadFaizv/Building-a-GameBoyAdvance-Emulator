@@ -77,69 +77,6 @@ extern io_reg bld_cnt;
 extern io_reg bld_alpha;
 extern io_reg bld_bright;
 
-#define SWEEP_DEC  (1 <<  3)
-#define ENV_INC    (1 << 11)
-#define CH_LEN     (1 << 14)
-#define WAVE_64    (1 <<  5)
-#define WAVE_PLAY  (1 <<  7)
-#define NOISE_7    (1 <<  3)
-
-typedef struct {
-    io_reg sweep;
-    io_reg tone;
-    io_reg ctrl;
-} snd_sqr_ch_t;
-
-typedef struct {
-    io_reg wave;
-    io_reg volume;
-    io_reg ctrl;
-} snd_wave_ch_t;
-
-typedef struct {
-    io_reg env;
-    io_reg ctrl;
-} snd_noise_ch_t;
-
-extern snd_sqr_ch_t   sqr_ch[2];
-extern snd_wave_ch_t  wave_ch;
-extern snd_noise_ch_t noise_ch;
-
-#define CH_SQR1_R   (1 <<  8)
-#define CH_SQR2_R   (1 <<  9)
-#define CH_WAVE_R   (1 << 10)
-#define CH_NOISE_R  (1 << 11)
-#define CH_SQR1_L   (1 << 12)
-#define CH_SQR2_L   (1 << 13)
-#define CH_WAVE_L   (1 << 14)
-#define CH_NOISE_L  (1 << 15)
-#define CH_DMAA_R   (1 <<  8)
-#define CH_DMAA_L   (1 <<  9)
-#define CH_DMAB_R   (1 << 12)
-#define CH_DMAB_L   (1 << 13)
-#define CH_SQR1     (1 <<  0)
-#define CH_SQR2     (1 <<  1)
-#define CH_WAVE     (1 <<  2)
-#define CH_NOISE    (1 <<  3)
-#define PSG_ENB     (1 <<  7)
-
-extern io_reg snd_psg_vol;
-extern io_reg snd_pcm_vol;
-extern io_reg snd_psg_enb;
-extern io_reg snd_bias;
-
-extern uint8_t wave_ram[0x20];
-
-extern int8_t snd_fifo_a_0;
-extern int8_t snd_fifo_a_1;
-extern int8_t snd_fifo_a_2;
-extern int8_t snd_fifo_a_3;
-
-extern int8_t snd_fifo_b_0;
-extern int8_t snd_fifo_b_1;
-extern int8_t snd_fifo_b_2;
-extern int8_t snd_fifo_b_3;
-
 typedef struct {
     io_reg src;
     io_reg dst;

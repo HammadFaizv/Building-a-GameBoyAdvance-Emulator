@@ -25,6 +25,7 @@ typedef struct {
     uint16_t sound_cnt_l; // PSG volume and panning
     uint16_t sound_cnt_h; // Direct Sound volume and timer selection
     uint16_t sound_cnt_x; // Master enable
+    uint16_t sound_bias;  // SOUNDBIAS: output bias level and amplitude resolution
     
     SquareChannel square1;
     SquareChannel square2;
@@ -33,6 +34,9 @@ typedef struct {
     
     FifoChannel fifo_a;
     FifoChannel fifo_b;
+
+    // FIFO bytes written so far; the 4 samples are pushed once the word is complete
+    uint8_t fifo_latch[2][4];
     
     uint32_t sequencer_cycles;
     uint32_t sample_cycles;
@@ -54,6 +58,12 @@ extern APU apu;
 void apu_init(APU *apu);
 void apu_clock(APU *apu, uint32_t cpu_cycles);
 void apu_write_register(APU *apu, uint32_t address, uint16_t data);
+
+// Byte access for the I/O bus (0x04000060-0x040000A7). Writes are merged into
+// the 16-bit register and forwarded to apu_write_register; reads return what
+// the game sees (write-only bits read as 0).
+void    apu_write_byte(APU *apu, uint32_t address, uint8_t value);
+uint8_t apu_read_byte(APU *apu, uint32_t address);
 
 // SDL audio callback: pass &apu as the userdata.
 void apu_mix(void *userdata, uint8_t *stream, int len);

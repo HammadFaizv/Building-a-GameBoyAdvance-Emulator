@@ -32,27 +32,6 @@ io_reg bld_cnt;
 io_reg bld_alpha;
 io_reg bld_bright;
 
-snd_sqr_ch_t   sqr_ch[2];
-snd_wave_ch_t  wave_ch;
-snd_noise_ch_t noise_ch;
-
-io_reg snd_psg_vol;
-io_reg snd_pcm_vol;
-io_reg snd_psg_enb;
-io_reg snd_bias;
-
-uint8_t wave_ram[0x20];
-
-int8_t snd_fifo_a_0;
-int8_t snd_fifo_a_1;
-int8_t snd_fifo_a_2;
-int8_t snd_fifo_a_3;
-
-int8_t snd_fifo_b_0;
-int8_t snd_fifo_b_1;
-int8_t snd_fifo_b_2;
-int8_t snd_fifo_b_3;
-
 dma_ch_t dma_ch[4];
 
 io_reg r_cnt;
@@ -83,6 +62,7 @@ uint8_t io_read(uint32_t address) {
 
     if (address >= 0x04000100 && address <= 0x0400010f) return timer_read(address);
     if (address >= 0x04000130 && address <= 0x04000133) return keypad_read(address);
+    if (address >= 0x04000060 && address <= 0x040000a7) return apu_read_byte(&apu, address);
 
     switch (address) {
         case 0x04000000: return disp_cnt.b.b0        & 0xff;
@@ -112,75 +92,6 @@ uint8_t io_read(uint32_t address) {
         case 0x04000051: return bld_cnt.b.b1         & 0x3f;
         case 0x04000052: return bld_alpha.b.b0       & 0x1f;
         case 0x04000053: return bld_alpha.b.b1       & 0x1f;
-
-        case 0x04000060: return sqr_ch[0].sweep.b.b0 & 0x7f;
-        case 0x04000061: return sqr_ch[0].sweep.b.b1 & 0x00;
-        case 0x04000062: return sqr_ch[0].tone.b.b0  & 0xc0;
-        case 0x04000063: return sqr_ch[0].tone.b.b1  & 0xff;
-        case 0x04000064: return sqr_ch[0].ctrl.b.b0  & 0x00;
-        case 0x04000065: return sqr_ch[0].ctrl.b.b1  & 0x40;
-        case 0x04000066: return sqr_ch[0].ctrl.b.b2  & 0x00;
-        case 0x04000067: return sqr_ch[0].ctrl.b.b3  & 0x00;
-
-        case 0x04000068: return sqr_ch[1].tone.b.b0  & 0xc0;
-        case 0x04000069: return sqr_ch[1].tone.b.b1  & 0xff;
-        case 0x0400006c: return sqr_ch[1].ctrl.b.b0  & 0x00;
-        case 0x0400006d: return sqr_ch[1].ctrl.b.b1  & 0x40;
-        case 0x0400006e: return sqr_ch[1].ctrl.b.b2  & 0x00;
-        case 0x0400006f: return sqr_ch[1].ctrl.b.b3  & 0x00;
-
-        case 0x04000070: return wave_ch.wave.b.b0    & 0xe0;
-        case 0x04000071: return wave_ch.wave.b.b1    & 0x00;
-        case 0x04000072: return wave_ch.volume.b.b0  & 0x00;
-        case 0x04000073: return wave_ch.volume.b.b1  & 0xe0;
-        case 0x04000074: return wave_ch.ctrl.b.b0    & 0x00;
-        case 0x04000075: return wave_ch.ctrl.b.b1    & 0x40;
-        case 0x04000076: return wave_ch.ctrl.b.b2    & 0x00;
-        case 0x04000077: return wave_ch.ctrl.b.b3    & 0x00;
-
-        case 0x04000078: return noise_ch.env.b.b0    & 0x00;
-        case 0x04000079: return noise_ch.env.b.b1    & 0xff;
-        case 0x0400007a: return noise_ch.env.b.b2    & 0x00;
-        case 0x0400007b: return noise_ch.env.b.b3    & 0x00;
-        case 0x0400007c: return noise_ch.ctrl.b.b0   & 0xff;
-        case 0x0400007d: return noise_ch.ctrl.b.b1   & 0x40;
-        case 0x0400007e: return noise_ch.ctrl.b.b2   & 0x00;
-        case 0x0400007f: return noise_ch.ctrl.b.b3   & 0x00;
-
-        case 0x04000080: return snd_psg_vol.b.b0     & 0x77;
-        case 0x04000081: return snd_psg_vol.b.b1     & 0xff;
-        case 0x04000082: return snd_pcm_vol.b.b0     & 0x0f;
-        case 0x04000083: return snd_pcm_vol.b.b1     & 0x77;
-        case 0x04000084: return snd_psg_enb.b.b0     & 0x8f;
-        case 0x04000085: return snd_psg_enb.b.b1     & 0x00;
-        case 0x04000086: return snd_psg_enb.b.b2     & 0x00;
-        case 0x04000087: return snd_psg_enb.b.b3     & 0x00;
-        case 0x04000088: return snd_bias.b.b0        & 0xff;
-        case 0x04000089: return snd_bias.b.b1        & 0xc3;
-        case 0x0400008a: return snd_bias.b.b2        & 0x00;
-        case 0x0400008b: return snd_bias.b.b3        & 0x00;
-
-        case 0x04000090:
-        case 0x04000091:
-        case 0x04000092:
-        case 0x04000093:
-        case 0x04000094:
-        case 0x04000095:
-        case 0x04000096:
-        case 0x04000097:
-        case 0x04000098:
-        case 0x04000099:
-        case 0x0400009a:
-        case 0x0400009b:
-        case 0x0400009c:
-        case 0x0400009d:
-        case 0x0400009e:
-        case 0x0400009f: {
-            uint8_t wave_bank = (wave_ch.wave.w >> 2) & 0x10;
-            uint8_t wave_idx  = (wave_bank ^ 0x10) | (address & 0xf);
-
-            return wave_ram[wave_idx];
-        }
 
         case 0x040000b8: return dma_ch[0].count.b.b0 & 0x00;
         case 0x040000b9: return dma_ch[0].count.b.b1 & 0x00;
@@ -257,32 +168,6 @@ static void dma_load(uint8_t ch, uint8_t value) {
     }
 }
 
-static void snd_reset_state(uint8_t ch, bool enb) {
-    if (!enb) return;
-
-    switch (ch) {
-        case 0:
-            square_channel_reset(&apu.square1);
-            apu.square1.enabled = true;
-        break;
-        case 1:
-            square_channel_reset(&apu.square2);
-            apu.square2.enabled = true;
-        break;
-        case 2:
-            wave_channel_reset(&apu.wave3);
-            apu.wave3.enabled = true;
-        break;
-        case 3:
-            noise_channel_reset(&apu.noise4);
-            if (noise_ch.ctrl.w & NOISE_7) apu.noise4.lfsr = 0x007f;
-            apu.noise4.enabled = true;
-        break;
-    }
-
-    snd_psg_enb.w |= (1 << ch);
-}
-
 void io_write(uint32_t address, uint8_t value) {
     if (address >= 0x04000100 && address <= 0x0400010f) {
         timer_write(address, value);
@@ -291,6 +176,11 @@ void io_write(uint32_t address, uint8_t value) {
 
     if (address >= 0x04000130 && address <= 0x04000133) {
         keypad_write(address, value);
+        return;
+    }
+
+    if (address >= 0x04000060 && address <= 0x040000a7) {
+        apu_write_byte(&apu, address, value);
         return;
     }
 
@@ -435,224 +325,6 @@ void io_write(uint32_t address, uint8_t value) {
         case 0x04000055: bld_bright.b.b1      =  value; break;
         case 0x04000056: bld_bright.b.b2      =  value; break;
         case 0x04000057: bld_bright.b.b3      =  value; break;
-
-        case 0x04000060:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].sweep.b.b0 = value;
-        break;
-        case 0x04000061:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].sweep.b.b1 = value;
-        break;
-        case 0x04000062:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].tone.b.b0 = value;
-        break;
-        case 0x04000063:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].tone.b.b1 = value;
-        break;
-        case 0x04000064:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].ctrl.b.b0 = value;
-        break;
-        case 0x04000065:
-            if (snd_psg_enb.w & PSG_ENB) {
-                sqr_ch[0].ctrl.b.b1 = value;
-
-                snd_reset_state(0, value & 0x80);
-            }
-        break;
-        case 0x04000066:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].ctrl.b.b2 = value;
-        break;
-        case 0x04000067:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[0].ctrl.b.b3 = value;
-        break;
-
-        case 0x04000068:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[1].tone.b.b0 = value;
-        break;
-        case 0x04000069:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[1].tone.b.b1 = value;
-        break;
-        case 0x0400006c:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[1].ctrl.b.b0 = value;
-        break;
-        case 0x0400006d:
-            if (snd_psg_enb.w & PSG_ENB) {
-                sqr_ch[1].ctrl.b.b1 = value;
-
-                snd_reset_state(1, value & 0x80);
-            }
-        break;
-        case 0x0400006e:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[1].ctrl.b.b2 = value;
-        break;
-        case 0x0400006f:
-            if (snd_psg_enb.w & PSG_ENB)
-                sqr_ch[1].ctrl.b.b3 = value;
-        break;
-
-        case 0x04000070:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.wave.b.b0 = value;
-        break;
-        case 0x04000071:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.wave.b.b1 = value;
-        break;
-        case 0x04000072:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.volume.b.b0 = value;
-        break;
-        case 0x04000073:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.volume.b.b1 = value;
-        break;
-        case 0x04000074:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.ctrl.b.b0 = value;
-        break;
-        case 0x04000075:
-            if (snd_psg_enb.w & PSG_ENB) {
-                wave_ch.ctrl.b.b1 = value;
-
-                snd_reset_state(2, value & 0x80);
-            }
-        break;
-        case 0x04000076:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.ctrl.b.b2 = value;
-        break;
-        case 0x04000077:
-            if (snd_psg_enb.w & PSG_ENB)
-                wave_ch.ctrl.b.b3 = value;
-        break;
-
-        case 0x04000078:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.env.b.b0 = value;
-        break;
-        case 0x04000079:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.env.b.b1 = value;
-        break;
-        case 0x0400007a:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.env.b.b2 = value;
-        break;
-        case 0x0400007b:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.env.b.b3 = value;
-        break;
-        case 0x0400007c:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.ctrl.b.b0 = value;
-        break;
-        case 0x0400007d:
-            if (snd_psg_enb.w & PSG_ENB) {
-                noise_ch.ctrl.b.b1 = value;
-
-                snd_reset_state(3, value & 0x80);
-            }
-        break;
-        case 0x0400007e:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.ctrl.b.b2 = value;
-        break;
-        case 0x0400007f:
-            if (snd_psg_enb.w & PSG_ENB)
-                noise_ch.ctrl.b.b3 = value;
-        break;
-
-        case 0x04000080:
-            if (snd_psg_enb.w & PSG_ENB)
-                snd_psg_vol.b.b0 = value;
-        break;
-        case 0x04000081:
-            if (snd_psg_enb.w & PSG_ENB)
-                snd_psg_vol.b.b1 = value;
-        break;
-        case 0x04000082:
-            //PCM is not affected by the PSG Enable flag
-            snd_pcm_vol.b.b0 = value;
-        break;
-        case 0x04000083:
-            snd_pcm_vol.b.b1 = value;
-
-            if (value & 0x08) fifo_channel_reset(&apu.fifo_a);
-            if (value & 0x80) fifo_channel_reset(&apu.fifo_b);
-        break;
-        case 0x04000084:
-            snd_psg_enb.b.b0 &=          0xf;
-            snd_psg_enb.b.b0 |= value & ~0xf;
-
-            if (!(value & PSG_ENB)) {
-                sqr_ch[0].sweep.w = 0;
-                sqr_ch[0].tone.w  = 0;
-                sqr_ch[0].ctrl.w  = 0;
-
-                sqr_ch[1].tone.w  = 0;
-                sqr_ch[1].ctrl.w  = 0;
-
-                wave_ch.wave.w    = 0;
-                wave_ch.volume.w  = 0;
-                wave_ch.ctrl.w    = 0;
-
-                noise_ch.env.w    = 0;
-                noise_ch.ctrl.w   = 0;
-
-                snd_psg_vol.w     = 0;
-                snd_psg_enb.w     = 0;
-            }
-        break;
-        case 0x04000085: snd_psg_enb.b.b1     =  value; break;
-        case 0x04000086: snd_psg_enb.b.b2     =  value; break;
-        case 0x04000087: snd_psg_enb.b.b3     =  value; break;
-        case 0x04000088: snd_bias.b.b0        =  value; break;
-        case 0x04000089: snd_bias.b.b1        =  value; break;
-        case 0x0400008a: snd_bias.b.b2        =  value; break;
-        case 0x0400008b: snd_bias.b.b3        =  value; break;
-
-        case 0x04000090:
-        case 0x04000091:
-        case 0x04000092:
-        case 0x04000093:
-        case 0x04000094:
-        case 0x04000095:
-        case 0x04000096:
-        case 0x04000097:
-        case 0x04000098:
-        case 0x04000099:
-        case 0x0400009a:
-        case 0x0400009b:
-        case 0x0400009c:
-        case 0x0400009d:
-        case 0x0400009e:
-        case 0x0400009f: {
-            uint8_t wave_bank = (wave_ch.wave.w >> 2) & 0x10;
-            uint8_t wave_idx  = (wave_bank ^ 0x10) | (address & 0xf);
-
-            wave_ram[wave_idx] = value;
-        }
-        break;
-
-        case 0x040000a0: snd_fifo_a_0         =  value; break;
-        case 0x040000a1: snd_fifo_a_1         =  value; break;
-        case 0x040000a2: snd_fifo_a_2         =  value; break;
-        case 0x040000a3: snd_fifo_a_3         =  value; break;
-
-        case 0x040000a4: snd_fifo_b_0         =  value; break;
-        case 0x040000a5: snd_fifo_b_1         =  value; break;
-        case 0x040000a6: snd_fifo_b_2         =  value; break;
-        case 0x040000a7: snd_fifo_b_3         =  value; break;
 
         case 0x040000b0: dma_ch[0].src.b.b0   =  value; break;
         case 0x040000b1: dma_ch[0].src.b.b1   =  value; break;

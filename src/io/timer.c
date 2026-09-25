@@ -85,14 +85,14 @@ void timers_clock(uint32_t cycles) {
         if ((overflow = (tmr[idx].count.w > 0xffff))) {
             tmr[idx].count.w = tmr[idx].reload.w + (tmr[idx].count.w - 0x10000);
 
-            if (((snd_pcm_vol.w >> 10) & 1) == idx) {
+            if (((apu.sound_cnt_h >> 10) & 1) == idx) {
                 //DMA Sound A FIFO
                 fifo_channel_trigger_dma(&apu.fifo_a);
 
                 if (apu.fifo_a.size <= 0x10) dma_transfer_fifo(1);
             }
 
-            if (((snd_pcm_vol.w >> 14) & 1) == idx) {
+            if (((apu.sound_cnt_h >> 14) & 1) == idx) {
                 //DMA Sound B FIFO
                 fifo_channel_trigger_dma(&apu.fifo_b);
 

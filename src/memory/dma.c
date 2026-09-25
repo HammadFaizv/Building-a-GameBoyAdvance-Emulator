@@ -2,10 +2,6 @@
 #include "arm_bus.h"
 #include "../io/io_regs.h"
 #include "../debug/debugger.h"
-#include "../apu/apu.h"
-// #include "arm from core"
-// #include io
-// #include sound
 
 //TODO: Timing - DMA
 
@@ -76,15 +72,6 @@ void dma_transfer(dma_timing_e timing) {
     }
 }
 
-static void fifo_push_word(FifoChannel *fifo, int8_t s0, int8_t s1, int8_t s2, int8_t s3) {
-    if (fifo->size + 4 > FIFO_CAPACITY) return;
-
-    fifo_channel_push(fifo, s0);
-    fifo_channel_push(fifo, s1);
-    fifo_channel_push(fifo, s2);
-    fifo_channel_push(fifo, s3);
-}
-
 void dma_transfer_fifo(uint8_t ch) {
     if (!(dma_ch[ch].ctrl.w & DMA_ENB) ||
         ((dma_ch[ch].ctrl.w >> 12) & 3) != SPECIAL)
@@ -96,11 +83,6 @@ void dma_transfer_fifo(uint8_t ch) {
 
     for (i = 0; i < 4; i++) {
         arm_writeWord(dma_dst_addr[ch], arm_readWord(dma_src_addr[ch]));
-
-        if (ch == 1)
-            fifo_push_word(&apu.fifo_a, snd_fifo_a_0, snd_fifo_a_1, snd_fifo_a_2, snd_fifo_a_3);
-        else
-            fifo_push_word(&apu.fifo_b, snd_fifo_b_0, snd_fifo_b_1, snd_fifo_b_2, snd_fifo_b_3);
 
         switch ((dma_ch[ch].ctrl.w >> 7) & 3) {
             case 0: dma_src_addr[ch] += 4; break;
