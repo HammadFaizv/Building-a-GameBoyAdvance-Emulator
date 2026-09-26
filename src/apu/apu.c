@@ -33,6 +33,7 @@ void apu_init(APU *apu) {
     fifo_channel_reset(&apu->fifo_b);
     
     apu->sequencer_cycles = 0;
+    apu->sequencer_step   = 0;
     apu->sample_cycles    = 0;
 
     apu->left_out  = 0;
@@ -50,71 +51,86 @@ static int16_t clip(int32_t value) {
     return value;
 }
 
+// 512 Hz frame sequencer, 8 steps: length on even steps (256 Hz), sweep on
+// steps 2 and 6 (128 Hz), envelope on step 7 (64 Hz).
 static void clock_frame_sequencer(APU *apu) {
-    // Length clocks at 256 Hz
-    square_channel_clock_length(&apu->square1);
-    square_channel_clock_length(&apu->square2);
-    wave_channel_clock_length(&apu->wave3);
-    noise_channel_clock_length(&apu->noise4);
-    
-    // Sweep clocks at 128 Hz
-    square_channel_clock_sweep(&apu->square1);
-    
-    // Envelopes clock at 64 Hz
-    square_channel_clock_envelope(&apu->square1);
-    square_channel_clock_envelope(&apu->square2);
-    noise_channel_clock_envelope(&apu->noise4);
+    uint8_t step = apu->sequencer_step;
+
+    if ((step & 1) == 0) {
+        square_channel_clock_length(&apu->square1);
+        square_channel_clock_length(&apu->square2);
+        wave_channel_clock_length(&apu->wave3);
+        noise_channel_clock_length(&apu->noise4);
+    }
+
+    if (step == 2 || step == 6) square_channel_clock_sweep(&apu->square1);
+
+    if (step == 7) {
+        square_channel_clock_envelope(&apu->square1);
+        square_channel_clock_envelope(&apu->square2);
+        noise_channel_clock_envelope(&apu->noise4);
+    }
+
+    apu->sequencer_step = (step + 1) & 7;
 }
 
+// SOUNDCNT_L master PSG volume 0-7, as a multiplier out of 0x100
+static const int32_t psg_volume[8] = { 0x000, 0x024, 0x049, 0x06d, 0x092, 0x0b6, 0x0db, 0x100 };
+
+// SOUNDCNT_H bits 0-1: PSG share of the mix, 25%/50%/100% (3 is prohibited;
+// treated as 200% like the original)
+static const int32_t psg_ratio_shift[4] = { 10, 9, 8, 7 };
+
 static void mix_sample(APU *apu, int32_t *left, int32_t *right) {
-    // Fetch individual channel samples
-    int16_t sq1 = square_channel_get_sample(&apu->square1);
-    int16_t sq2 = square_channel_get_sample(&apu->square2);
-    int16_t wav = wave_channel_get_sample(&apu->wave3);
-    int16_t noi = noise_channel_get_sample(&apu->noise4);
-    
-    int16_t dma_a = fifo_channel_get_sample(&apu->fifo_a);
-    int16_t dma_b = fifo_channel_get_sample(&apu->fifo_b);
-    
-    // PSG Panning (SOUNDCNT_L)
+    int32_t sq1 = square_channel_get_sample(&apu->square1);
+    int32_t sq2 = square_channel_get_sample(&apu->square2);
+    int32_t wav = wave_channel_get_sample(&apu->wave3);
+    int32_t noi = noise_channel_get_sample(&apu->noise4);
+
+    uint16_t cnt_l = apu->sound_cnt_l;
+    uint16_t cnt_h = apu->sound_cnt_h;
+
+    // PSG panning: SOUNDCNT_L bits 8-11 right, 12-15 left
     int32_t psg_left = 0, psg_right = 0;
-    if (apu->sound_cnt_l & (1 << 12)) psg_left += sq1;
-    if (apu->sound_cnt_l & (1 << 13)) psg_left += sq2;
-    if (apu->sound_cnt_l & (1 << 14)) psg_left += wav;
-    if (apu->sound_cnt_l & (1 << 15)) psg_left += noi;
-    
-    if (apu->sound_cnt_l & (1 << 8)) psg_right += sq1;
-    if (apu->sound_cnt_l & (1 << 9)) psg_right += sq2;
-    if (apu->sound_cnt_l & (1 << 10)) psg_right += wav;
-    if (apu->sound_cnt_l & (1 << 11)) psg_right += noi;
-    
-    // DMA Direct Sound Panning (SOUNDCNT_H)
+
+    if (cnt_l & (1 << 12)) psg_left = clip(psg_left + sq1);
+    if (cnt_l & (1 << 13)) psg_left = clip(psg_left + sq2);
+    if (cnt_l & (1 << 14)) psg_left = clip(psg_left + wav);
+    if (cnt_l & (1 << 15)) psg_left = clip(psg_left + noi);
+
+    if (cnt_l & (1 <<  8)) psg_right = clip(psg_right + sq1);
+    if (cnt_l & (1 <<  9)) psg_right = clip(psg_right + sq2);
+    if (cnt_l & (1 << 10)) psg_right = clip(psg_right + wav);
+    if (cnt_l & (1 << 11)) psg_right = clip(psg_right + noi);
+
+    psg_left  = (psg_left  * psg_volume[(cnt_l >> 4) & 7]) >> psg_ratio_shift[cnt_h & 3];
+    psg_right = (psg_right * psg_volume[(cnt_l >> 0) & 7]) >> psg_ratio_shift[cnt_h & 3];
+
+    // Direct Sound: SOUNDCNT_H bit 2/3 selects 100% (else 50%) for FIFO A/B,
+    // bits 8-9 route A right/left, bits 12-13 route B right/left
+    int32_t dma_a = ((int32_t)fifo_channel_get_sample(&apu->fifo_a) * 2) >> !(cnt_h & (1 << 2));
+    int32_t dma_b = ((int32_t)fifo_channel_get_sample(&apu->fifo_b) * 2) >> !(cnt_h & (1 << 3));
+
     int32_t direct_left = 0, direct_right = 0;
-    if (apu->sound_cnt_h & (1 << 9))  direct_left += dma_a;
-    if (apu->sound_cnt_h & (1 << 13)) direct_left += dma_b;
-    
-    if (apu->sound_cnt_h & (1 << 8))  direct_right += dma_a;
-    if (apu->sound_cnt_h & (1 << 12)) direct_right += dma_b;
-    
-    *left  = psg_left + direct_left;
+
+    if (cnt_h & (1 <<  9)) direct_left  = clip(direct_left  + dma_a);
+    if (cnt_h & (1 << 13)) direct_left  = clip(direct_left  + dma_b);
+    if (cnt_h & (1 <<  8)) direct_right = clip(direct_right + dma_a);
+    if (cnt_h & (1 << 12)) direct_right = clip(direct_right + dma_b);
+
+    *left  = psg_left  + direct_left;
     *right = psg_right + direct_right;
 }
 
 // One stereo sample is produced every APU_SAMPLE_CYCLES; while the master
 // enable is off the stream carries silence so the audio thread never replays
 // stale data.
+// Everything advances in steps of one output sample (512 CPU cycles): the
+// frame sequencer, then each channel's waveform, then the mix is sampled.
+// While the master enable is off the stream carries silence so the audio
+// thread never replays stale data.
 void apu_clock(APU *apu, uint32_t cpu_cycles) {
-    bool enabled = apu->sound_cnt_x & 0x80;
-
-    if (enabled) {
-        apu->sequencer_cycles += cpu_cycles;
-        uint32_t sequencer_threshold = CPU_CLOCK_HZ / FRAME_SEQUENCER_RATE;
-
-        while (apu->sequencer_cycles >= sequencer_threshold) {
-            apu->sequencer_cycles -= sequencer_threshold;
-            clock_frame_sequencer(apu);
-        }
-    }
+    const uint32_t sequencer_period = CPU_CLOCK_HZ / FRAME_SEQUENCER_RATE;
 
     apu->sample_cycles += cpu_cycles;
 
@@ -123,7 +139,21 @@ void apu_clock(APU *apu, uint32_t cpu_cycles) {
 
         apu->sample_cycles -= APU_SAMPLE_CYCLES;
 
-        if (enabled) mix_sample(apu, &left, &right);
+        if (apu->sound_cnt_x & 0x80) {
+            apu->sequencer_cycles += APU_SAMPLE_CYCLES;
+
+            while (apu->sequencer_cycles >= sequencer_period) {
+                apu->sequencer_cycles -= sequencer_period;
+                clock_frame_sequencer(apu);
+            }
+
+            square_channel_clock(&apu->square1, APU_SAMPLE_CYCLES);
+            square_channel_clock(&apu->square2, APU_SAMPLE_CYCLES);
+            wave_channel_clock(&apu->wave3, APU_SAMPLE_CYCLES);
+            noise_channel_clock(&apu->noise4, APU_SAMPLE_CYCLES);
+
+            mix_sample(apu, &left, &right);
+        }
 
         apu->left_out  = clip(left);
         apu->right_out = clip(right);
@@ -134,7 +164,6 @@ void apu_clock(APU *apu, uint32_t cpu_cycles) {
 }
 
 #define SOUND_TRIGGER   (1 << 15) // restart bit in each channel's frequency/control register
-#define NOISE_7BIT      (1 << 3)  // SOUND4CNT_H: 7-stage LFSR
 #define FIFO_A_RESET    (1 << 11) // SOUNDCNT_H
 #define FIFO_B_RESET    (1 << 15)
 #define MASTER_ENABLE   (1 << 7)  // SOUNDCNT_X
@@ -158,8 +187,7 @@ void apu_write_register(APU *apu, uint32_t address, uint16_t data) {
             apu->square1.frequency_register = data;
             // Bit 15 is the initialization/trigger flag
             if (data & SOUND_TRIGGER) {
-                square_channel_reset(&apu->square1);
-                apu->square1.enabled = true;
+                square_channel_trigger(&apu->square1);
             }
             break;
 
@@ -170,8 +198,7 @@ void apu_write_register(APU *apu, uint32_t address, uint16_t data) {
         case 0x0400006C: 
             apu->square2.frequency_register = data;
             if (data & SOUND_TRIGGER) {
-                square_channel_reset(&apu->square2);
-                apu->square2.enabled = true;
+                square_channel_trigger(&apu->square2);
             }
             break;
 
@@ -185,8 +212,7 @@ void apu_write_register(APU *apu, uint32_t address, uint16_t data) {
         case 0x04000074: 
             apu->wave3.frequency_register = data;
             if (data & SOUND_TRIGGER) {
-                wave_channel_reset(&apu->wave3);
-                apu->wave3.enabled = true;
+                wave_channel_trigger(&apu->wave3);
             }
             break;
 
@@ -197,9 +223,7 @@ void apu_write_register(APU *apu, uint32_t address, uint16_t data) {
         case 0x0400007C: 
             apu->noise4.frequency_register = data;
             if (data & SOUND_TRIGGER) {
-                noise_channel_reset(&apu->noise4);
-                if (data & NOISE_7BIT) apu->noise4.lfsr = 0x007f;
-                apu->noise4.enabled = true;
+                noise_channel_trigger(&apu->noise4);
             }
             break;
 
@@ -257,8 +281,10 @@ void apu_write_register(APU *apu, uint32_t address, uint16_t data) {
                32 4-bit samples for Channel 3 */
             if (address >= 0x04000090 && address <= 0x0400009F) {
                 uint8_t index = address - 0x04000090;
-                apu->wave3.wave_ram[index] = data & 0xFF;
-                apu->wave3.wave_ram[index + 1] = (data >> 8) & 0xFF;
+                uint8_t *bank = wave_channel_cpu_bank(&apu->wave3);
+
+                bank[index]     = data & 0xFF;
+                bank[index + 1] = (data >> 8) & 0xFF;
             }
             break;
     }
@@ -287,7 +313,9 @@ static uint16_t stored_register(APU *apu, uint32_t address) {
         default:
             if (address >= 0x04000090 && address <= 0x0400009f) {
                 uint8_t i = address - 0x04000090;
-                return apu->wave3.wave_ram[i] | (apu->wave3.wave_ram[i + 1] << 8);
+                uint8_t *bank = wave_channel_cpu_bank(&apu->wave3);
+
+                return bank[i] | (bank[i + 1] << 8);
             }
             return 0;
     }
@@ -347,7 +375,7 @@ uint8_t apu_read_byte(APU *apu, uint32_t address) {
 
         default:
             if (address >= 0x04000090 && address <= 0x0400009f)
-                return apu->wave3.wave_ram[address - 0x04000090];
+                return wave_channel_cpu_bank(&apu->wave3)[address - 0x04000090];
             return 0; // unused addresses and the write-only FIFOs
     }
 

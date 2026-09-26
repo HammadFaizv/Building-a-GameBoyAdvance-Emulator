@@ -39,6 +39,7 @@ typedef struct {
     uint8_t fifo_latch[2][4];
     
     uint32_t sequencer_cycles;
+    uint8_t  sequencer_step; // 0-7, ticks at 512 Hz
     uint32_t sample_cycles;
 
     // Most recent output sample
