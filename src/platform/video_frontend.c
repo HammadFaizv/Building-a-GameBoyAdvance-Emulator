@@ -22,12 +22,14 @@ bool video_frontend_init(const char *title) {
     }
 
     window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        SCREEN_WIDTH * WINDOW_SCALE, SCREEN_HEIGHT * WINDOW_SCALE, 0);
+        SCREEN_WIDTH * WINDOW_SCALE, SCREEN_HEIGHT * WINDOW_SCALE, SDL_WINDOW_RESIZABLE);
 
     // Flags 0: SDL prefers a GPU renderer and falls back to software. No
     // vsync: speed is paced by timing.c against the GBA's real 16.78MHz clock;
     // vsync would throttle to the monitor's refresh rate and fight that timer.
     if (window) renderer = SDL_CreateRenderer(window, -1, 0);
+    
+    SDL_RenderSetLogicalSize(renderer, SCREEN_WIDTH, SCREEN_HEIGHT);
 
     if (renderer) texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_BGRA8888,
         SDL_TEXTUREACCESS_STREAMING, SCREEN_WIDTH, SCREEN_HEIGHT);

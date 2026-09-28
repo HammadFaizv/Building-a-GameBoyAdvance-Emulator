@@ -40,8 +40,8 @@ static void step_lfsr(NoiseChannel *channel) {
 void noise_channel_clock(NoiseChannel *channel, uint32_t cycles) {
     if (!channel->enabled) return;
 
-    uint8_t  r      = channel->frequency_register & 0x7;
-    uint8_t  s      = (channel->frequency_register >> 4) & 0xf;
+    uint8_t r = channel->frequency_register & 0x7;
+    uint8_t s = (channel->frequency_register >> 4) & 0xf;
     uint32_t period = (r ? r * 32 : 16) << (s + 1);
 
     channel->timer += cycles;

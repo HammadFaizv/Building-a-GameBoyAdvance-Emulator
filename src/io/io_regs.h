@@ -11,6 +11,7 @@
 
 #include <stdbool.h>
 
+// 32 bit but can be used to for smaller regs
 typedef union {
     uint32_t w;
 
@@ -53,8 +54,8 @@ extern io_reg v_count;
 
 typedef struct {
     io_reg ctrl;
-    io_reg xofs;
-    io_reg yofs;
+    io_reg hofs;
+    io_reg vofs;
 } bg_t;
 
 extern bg_t bg[4];
@@ -70,8 +71,12 @@ extern io_reg bg_refye[4];
 extern io_reg bg_refxi[4];
 extern io_reg bg_refyi[4];
 
+extern io_reg win_h[2], win_v[2];
+
 extern io_reg win_in;
 extern io_reg win_out;
+
+extern io_reg mosaic;
 
 extern io_reg bld_cnt;
 extern io_reg bld_alpha;

@@ -89,22 +89,12 @@ Each subsystem reports to the debugger from one choke point, behind a single
 `arm_int`, DMA start, and (once ported) the PPU scanline loop and timer
 overflow.
 
-## Porting checklist
-
-Suggested order, each step keeping the tree building:
-
-1. `util/`, `core/cpu*`, `core/interrupts` — get the CPU executing.
-2. `memory/bus`, `memory/dma` — wire the address space.
-3. `io/io_regs`, `io/timer`, `io/keypad` — registers CPU code depends on.
-4. `ppu/*` — get a picture on screen.
-5. `memory/backup` — save/load (see the flash-detection fix already applied
-   in `GBA_EMU/arm_mem.c` — port that logic, not the old broken version).
-6. `apu/*` — audio.
-7. `platform/*`, `main.c` — SDL wiring and the top-level run loop, including
-   the real-time frame limiter already added to `main.c`.
-
 
 # Implementation
+
+Below will be a guide to help on how to build a GameBoy Advance emulator. The guide with start with a module (not necessarrily in an implementation order) and will explain how the actual component works and then explain how implementation works. I will not go through the code that u can copy or ask an llm to do it for you.
+
+A good documentation will be : https://gbadev.net/gbadoc/intro.html
 
 1. Memory:
 The basic idea to build memory will be using 3 layers of function calls.
@@ -113,6 +103,6 @@ The basic idea to build memory will be using 3 layers of function calls.
  * Third, the logic implemented which imitates like hardware.
 
  ### The entire project will follow a similar structure of working out timing -> specify type of action -> hardware implementation.
- worked on memory bus, backup for rom storage (dma will be later).
- now on core.
+
+
  

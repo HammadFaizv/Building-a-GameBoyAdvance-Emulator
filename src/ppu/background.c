@@ -61,8 +61,8 @@ void render_bg(void) {
                             offset_y += affine_pc,
                             current_address += 4) {
                             
-                            int16_t tile_map_x = offset_x >> 11;
-                            int16_t tile_map_y = offset_y >> 11;
+                            int32_t tile_map_x = offset_x >> 11;
+                            int32_t tile_map_y = offset_y >> 11;
 
                             if (affine_wrap) {
                                 tile_map_x &= tile_map_mask;
@@ -84,14 +84,14 @@ void render_bg(void) {
                             if (palette_idx) *(uint32_t *)(picture_screen + current_address) = palette[palette_idx];
                         }
                     } else {
-                        uint16_t offset_y     = v_count.w + bg[bg_index].yofs.w;
+                        uint16_t offset_y     = v_count.w + bg[bg_index].vofs.w;
                         uint16_t tile_map_y   = offset_y >> 3;
                         uint16_t screen_y     = (tile_map_y >> 5) & 1;
 
                         uint8_t x;
 
                         for (x = 0; x < 240; x++) {
-                            uint16_t offset_x     = x + bg[bg_index].xofs.w;
+                            uint16_t offset_x     = x + bg[bg_index].hofs.w;
                             uint16_t tile_map_x   = offset_x >> 3;
                             uint16_t screen_x     = (tile_map_x >> 5) & 1;
 

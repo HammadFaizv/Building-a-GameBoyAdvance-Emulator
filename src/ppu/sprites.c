@@ -7,8 +7,8 @@
 // OBJ (sprite) rendering from OAM: regular and affine (rotation/scaling) sprites, tile/bitmap pixel fetch, and per-priority compositing.
 // (render_obj)
 
-static const uint8_t x_tiles_lut[16] = { 1, 2, 4, 8, 2, 4, 4, 8, 1, 1, 2, 4, 0, 0, 0, 0 };
-static const uint8_t y_tiles_lut[16] = { 1, 2, 4, 8, 1, 1, 2, 4, 2, 4, 4, 8, 0, 0, 0, 0 };
+static const uint8_t x_tiles_lookup[16] = { 1, 2, 4, 8, 2, 4, 4, 8, 1, 1, 2, 4, 0, 0, 0, 0 };
+static const uint8_t y_tiles_lookup[16] = { 1, 2, 4, 8, 1, 1, 2, 4, 2, 4, 4, 8, 0, 0, 0, 0 };
 
 void render_obj(uint8_t px_priority) {
     if (!(disp_cnt.w & OBJ_ENB)) return;
@@ -52,8 +52,8 @@ void render_obj(uint8_t px_priority) {
 
         uint8_t lookup_index = sprite_size | (sprite_shape << 2);
 
-        uint8_t x_tiles = x_tiles_lut[lookup_index];
-        uint8_t y_tiles = y_tiles_lut[lookup_index];
+        uint8_t x_tiles = x_tiles_lookup[lookup_index];
+        uint8_t y_tiles = y_tiles_lookup[lookup_index];
 
         int32_t half_width = x_tiles * 4;
         int32_t half_height = y_tiles * 4;

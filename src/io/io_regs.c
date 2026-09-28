@@ -25,8 +25,12 @@ io_reg bg_refye[4];
 io_reg bg_refxi[4];
 io_reg bg_refyi[4];
 
+io_reg win_h[2], win_v[2];
+
 io_reg win_in;
 io_reg win_out;
+
+io_reg mosaic;
 
 io_reg bld_cnt;
 io_reg bld_alpha;
@@ -83,10 +87,23 @@ uint8_t io_read(uint32_t address) {
         case 0x0400000e: return bg[3].ctrl.b.b0      & 0xff;
         case 0x0400000f: return bg[3].ctrl.b.b1      & 0xff;
 
+        case 0x04000040: return win_h[0].b.b0        & 0xff;
+        case 0x04000041: return win_h[0].b.b1        & 0xdf;
+        case 0x04000042: return win_h[1].b.b0        & 0xff; break;
+        case 0x04000043: return win_h[1].b.b1        & 0xdf; break;
+
+        case 0x04000044: return win_v[0].b.b0        & 0xff; break;
+        case 0x04000045: return win_v[0].b.b1        & 0xdf; break;
+        case 0x04000046: return win_v[1].b.b0        & 0xff; break;
+        case 0x04000047: return win_v[1].b.b1        & 0xdf; break;
+
         case 0x04000048: return win_in.b.b0          & 0x3f;
         case 0x04000049: return win_in.b.b1          & 0x3f;
         case 0x0400004a: return win_out.b.b0         & 0x3f;
         case 0x0400004b: return win_out.b.b1         & 0x3f;
+        
+        case 0x0400004c: return mosaic.b.b0          & 0xff;
+        case 0x0400004d: return mosaic.b.b1          & 0xff;
 
         case 0x04000050: return bld_cnt.b.b0         & 0xff;
         case 0x04000051: return bld_cnt.b.b1         & 0x3f;
@@ -173,12 +190,12 @@ void io_write(uint32_t address, uint8_t value) {
         timer_write(address, value);
         return;
     }
-
+    // keypad input diffent
     if (address >= 0x04000130 && address <= 0x04000133) {
         keypad_write(address, value);
         return;
     }
-
+    // sound input differently handled
     if (address >= 0x04000060 && address <= 0x040000a7) {
         apu_write_byte(&apu, address, value);
         return;
@@ -211,22 +228,22 @@ void io_write(uint32_t address, uint8_t value) {
         case 0x0400000e: bg[3].ctrl.b.b0      =  value; break;
         case 0x0400000f: bg[3].ctrl.b.b1      =  value; break;
 
-        case 0x04000010: bg[0].xofs.b.b0      =  value; break;
-        case 0x04000011: bg[0].xofs.b.b1      =  value; break;
-        case 0x04000012: bg[0].yofs.b.b0      =  value; break;
-        case 0x04000013: bg[0].yofs.b.b1      =  value; break;
-        case 0x04000014: bg[1].xofs.b.b0      =  value; break;
-        case 0x04000015: bg[1].xofs.b.b1      =  value; break;
-        case 0x04000016: bg[1].yofs.b.b0      =  value; break;
-        case 0x04000017: bg[1].yofs.b.b1      =  value; break;
-        case 0x04000018: bg[2].xofs.b.b0      =  value; break;
-        case 0x04000019: bg[2].xofs.b.b1      =  value; break;
-        case 0x0400001a: bg[2].yofs.b.b0      =  value; break;
-        case 0x0400001b: bg[2].yofs.b.b1      =  value; break;
-        case 0x0400001c: bg[3].xofs.b.b0      =  value; break;
-        case 0x0400001d: bg[3].xofs.b.b1      =  value; break;
-        case 0x0400001e: bg[3].yofs.b.b0      =  value; break;
-        case 0x0400001f: bg[3].yofs.b.b1      =  value; break;
+        case 0x04000010: bg[0].hofs.b.b0      =  value; break;
+        case 0x04000011: bg[0].hofs.b.b1      =  value; break;
+        case 0x04000012: bg[0].vofs.b.b0      =  value; break;
+        case 0x04000013: bg[0].vofs.b.b1      =  value; break;
+        case 0x04000014: bg[1].hofs.b.b0      =  value; break;
+        case 0x04000015: bg[1].hofs.b.b1      =  value; break;
+        case 0x04000016: bg[1].vofs.b.b0      =  value; break;
+        case 0x04000017: bg[1].vofs.b.b1      =  value; break;
+        case 0x04000018: bg[2].hofs.b.b0      =  value; break;
+        case 0x04000019: bg[2].hofs.b.b1      =  value; break;
+        case 0x0400001a: bg[2].vofs.b.b0      =  value; break;
+        case 0x0400001b: bg[2].vofs.b.b1      =  value; break;
+        case 0x0400001c: bg[3].hofs.b.b0      =  value; break;
+        case 0x0400001d: bg[3].hofs.b.b1      =  value; break;
+        case 0x0400001e: bg[3].vofs.b.b0      =  value; break;
+        case 0x0400001f: bg[3].vofs.b.b1      =  value; break;
 
         case 0x04000020: bg_pa[2].b.b0        =  value; break;
         case 0x04000021: bg_pa[2].b.b1        =  value; break;
@@ -311,11 +328,23 @@ void io_write(uint32_t address, uint8_t value) {
             bg_refye[3].b.b3 =
             bg_refyi[3].b.b3 = value;
         break;
+        case 0x04000040: win_h[0].b.b0 = value; break;
+        case 0x04000041: win_h[0].b.b1 = value; break;
+        case 0x04000042: win_h[1].b.b0 = value; break;
+        case 0x04000043: win_h[1].b.b1 = value; break;
+
+        case 0x04000044: win_v[0].b.b0 = value; break;
+        case 0x04000045: win_v[0].b.b1 = value; break;
+        case 0x04000046: win_v[1].b.b0 = value; break;
+        case 0x04000047: win_v[1].b.b1 = value; break;
 
         case 0x04000048: win_in.b.b0          =  value; break;
         case 0x04000049: win_in.b.b1          =  value; break;
         case 0x0400004a: win_out.b.b0         =  value; break;
         case 0x0400004b: win_out.b.b1         =  value; break;
+
+        case 0x0400004c: mosaic.b.b0          = value; break;
+        case 0x0400004d: mosaic.b.b1          = value; break;
 
         case 0x04000050: bld_cnt.b.b0         =  value; break;
         case 0x04000051: bld_cnt.b.b1         =  value; break;
