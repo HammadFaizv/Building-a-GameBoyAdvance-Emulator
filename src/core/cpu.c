@@ -448,7 +448,7 @@ void arm_init() {
     wait_cnt.w  = 0;
     arm_cycles  = 0;
 
-    update_ws();
+    update_waitState();
 }
 
 void arm_uninit() {

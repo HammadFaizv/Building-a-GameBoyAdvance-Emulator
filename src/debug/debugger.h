@@ -43,4 +43,30 @@ void dbg_on_scanline(uint16_t line);
 void dbg_on_hblank(uint16_t line);
 void dbg_on_timer_overflow(uint8_t timer);
 
+//================For the debug server (dbg_server.c)================
+
+// Side-effect free memory access (no cycles, no I/O reads, no watchpoints).
+bool dbg_peek(uint32_t addr, uint8_t size, uint32_t *out);
+bool dbg_poke(uint32_t addr, uint8_t size, uint32_t value);
+
+// Run one prompt command line ("b 8000100", "s 4", "c"...). Output goes to
+// stdout. Returns true when the command resumes execution.
+bool dbg_exec_command(const char *line);
+
+// Why the emulator last stopped ("" once it resumes).
+const char *dbg_stop_reason(void);
+
+// Address of the next instruction to execute.
+uint32_t dbg_pc(void);
+
+uint64_t dbg_instruction_count(void);
+uint64_t dbg_frame_count(void);
+
+// One-shot: stop when the next frame reaches VBlank (the picture is complete).
+void dbg_stop_at_vblank(void);
+
+// Fill the arrays with up to `max` entries; return how many there are.
+int dbg_list_breakpoints(uint32_t *addr, uint32_t *hits, int max);
+int dbg_list_watchpoints(uint32_t *addr, uint32_t *len, uint8_t *kind, int max); // kind: 1 read, 2 write
+
 #endif

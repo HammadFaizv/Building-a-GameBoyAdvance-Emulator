@@ -120,6 +120,6 @@ void io_write(uint32_t address, uint8_t value);
 
 void trigger_irq(uint16_t flag);
 
-void update_ws();
+void update_waitState();
 
 #endif

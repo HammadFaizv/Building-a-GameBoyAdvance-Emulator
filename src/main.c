@@ -20,6 +20,7 @@
 #include "memory/backup.h"
 #include "ppu/ppu.h"
 #include "debug/debugger.h"
+#include "debug/dbg_server.h"
 #include "platform/video_frontend.h"
 #include "platform/audio_frontend.h"
 #include "platform/timing.h"
@@ -31,8 +32,40 @@
 #define PATH_LEN       4096
 
 static void usage(const char *prog) {
-    printf("Usage: %s [-d] path/to/rom.gba\n", prog);
-    printf("  -d  start in the debugger, paused before the first instruction\n");
+    printf("Usage: %s [-d] [-s] [--port N] path/to/rom.gba\n", prog);
+    printf("  -d        start in the debugger, paused before the first instruction\n");
+    printf("  -s        run the debug server for tools/xray (the inspector GUI)\n");
+    printf("  --port N  debug server port (default %d)\n", DBG_SERVER_DEFAULT_PORT);
+}
+
+static char save_path[PATH_LEN];
+
+static void emu_shutdown(void) {
+    backup_save_mem(save_path);
+
+    dbg_server_uninit();
+    audio_frontend_uninit();
+    video_frontend_uninit();
+    SDL_Quit();
+
+    arm_uninit();
+}
+
+// While the debug server holds the emulator stopped: keep the window alive,
+// showing the frame as far as it has been drawn, and honour closing it.
+static void debug_idle(void) {
+    SDL_Event event;
+
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_QUIT) {
+            emu_shutdown();
+            exit(0);
+        }
+
+        input_handle_event(&event);
+    }
+
+    video_frontend_present();
 }
 
 // "roms/Pokemon Emerald.gba" -> "Pokemon Emerald"
@@ -104,7 +137,8 @@ static bool load_rom(const char *path) {
 
 int main(int argc, char *argv[]) {
     const char *rom_path = NULL;
-    bool debug = false;
+    bool debug = false, server = false;
+    long port = DBG_SERVER_DEFAULT_PORT;
     int i;
 
     printf("====GameBoy Advance Emulator====\n");
@@ -112,6 +146,16 @@ int main(int argc, char *argv[]) {
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-d")) {
             debug = true;
+        } else if (!strcmp(argv[i], "-s")) {
+            server = true;
+        } else if (!strcmp(argv[i], "--port") && i + 1 < argc) {
+            char *end;
+            port = strtol(argv[++i], &end, 10);
+
+            if (*end || port <= 0 || port > 65535) {
+                printf("Error: bad port '%s'\n", argv[i]);
+                return 1;
+            }
         } else if (!rom_path) {
             rom_path = argv[i];
         } else {
@@ -127,12 +171,12 @@ int main(int argc, char *argv[]) {
 
     // Before SDL starts, so Ctrl+C breaks into the debugger rather than
     // being turned into a quit event by SDL.
-    if (debug) dbg_init();
+    if (debug || server) dbg_init();
 
     char *base = SDL_GetBasePath();
     const char *bin_dir = base ? base : "./";
 
-    char name[PATH_LEN], bios_path[PATH_LEN], save_path[PATH_LEN], keys_path[PATH_LEN];
+    char name[PATH_LEN], bios_path[PATH_LEN], keys_path[PATH_LEN];
     const char *slash = strrchr(rom_path, '/');
 
     rom_stem(rom_path, name, sizeof(name));
@@ -166,6 +210,12 @@ int main(int argc, char *argv[]) {
 
     audio_frontend_init();
 
+    if (server && !dbg_server_init(port, debug_idle)) {
+        emu_shutdown();
+        SDL_free(base);
+        return 1;
+    }
+
     arm_reset();
 
     if (debug) dbg_request_break();
@@ -176,6 +226,9 @@ int main(int argc, char *argv[]) {
 
     while (run) {
         run_frame();
+
+        if (server) dbg_server_poll();
+
         timing_sync_frame();
 
         SDL_Event event;
@@ -188,13 +241,7 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    backup_save_mem(save_path);
-
-    audio_frontend_uninit();
-    video_frontend_uninit();
-    SDL_Quit();
-
-    arm_uninit();
+    emu_shutdown();
     SDL_free(base);
 
     return 0;

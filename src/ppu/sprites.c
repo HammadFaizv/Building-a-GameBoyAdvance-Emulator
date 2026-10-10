@@ -10,13 +10,13 @@
 static const uint8_t x_tiles_lookup[16] = { 1, 2, 4, 8, 2, 4, 4, 8, 1, 1, 2, 4, 0, 0, 0, 0 };
 static const uint8_t y_tiles_lookup[16] = { 1, 2, 4, 8, 1, 1, 2, 4, 2, 4, 4, 8, 0, 0, 0, 0 };
 
-void render_obj(uint8_t px_priority) {
+static void render_sprites(uint8_t px_priority, bool window_pass) {
     if (!(disp_cnt.w & OBJ_ENB)) return;
+    if (window_pass && !(disp_cnt.w & (1u << 15))) return;
 
     uint8_t sprite_index;
     uint32_t oam_offset = 0x3f8;
 
-    uint32_t surface_address = v_count.w * 240 * 4;
 
     for (sprite_index = 0; sprite_index < 128; sprite_index++) {
         uint16_t attribute_0 = oam[oam_offset + 0] | (oam[oam_offset + 1] << 8);
@@ -34,7 +34,10 @@ void render_obj(uint8_t px_priority) {
         uint8_t  sprite_size    = (attribute_1 >> 14) & 0x3;
         uint8_t  sprite_priority= (attribute_2 >> 10) & 0x3;
 
-        if (sprite_priority != px_priority || (!is_affine && is_hidden)) continue;
+        uint8_t obj_mode = (attribute_0 >> 10) & 3;
+        if (obj_mode == 3 || (window_pass ? obj_mode != 2 : obj_mode == 2)) continue;
+        if ((!window_pass && sprite_priority != px_priority) ||
+            (!is_affine && is_hidden)) continue;
 
         int16_t affine_pa, affine_pb, affine_pc, affine_pd;
 
@@ -66,7 +69,6 @@ void render_obj(uint8_t px_priority) {
         if (sprite_y + half_height * 2 > 0xff) sprite_y -= 0x100;
 
         if (sprite_y <= (int32_t)v_count.w && (sprite_y + half_height * 2 > v_count.w)) {
-            uint8_t  obj_mode   = (attribute_0 >> 10) & 0x3;
             bool     is_mosaic  = (attribute_0 >> 12) & 0x1;
             bool     is_256_col = (attribute_0 >> 13) & 0x1;
             int16_t  sprite_x   = (attribute_1 >>  0) & 0x1ff;
@@ -77,8 +79,7 @@ void render_obj(uint8_t px_priority) {
 
             uint32_t char_base_addr = 0x10000 | char_number * 32;
 
-            sprite_x <<= 7;
-            sprite_x >>= 7;
+            if (sprite_x >= 256) sprite_x -= 512;
 
             int32_t x, y = v_count.w - sprite_y;
 
@@ -97,13 +98,11 @@ void render_obj(uint8_t px_priority) {
 
             uint32_t tile_row_stride = (disp_cnt.w & MAP_1D_FLAG) ? x_tiles * tile_block_size : 1024;
 
-            uint32_t current_address = surface_address + sprite_x * 4;
 
             for (x = 0; x < half_width * 2;
                 x++,
                 offset_x += affine_pa,
-                offset_y += affine_pc,
-                current_address += 4) {
+                offset_y += affine_pc) {
                 
                 if (sprite_x + x < 0) continue;
                 if (sprite_x + x >= 240) break;
@@ -135,8 +134,24 @@ void render_obj(uint8_t px_priority) {
 
                 uint32_t pal_addr = 0x100 | palette_idx | (!is_256_col ? char_pal * 16 : 0);
 
-                if (palette_idx) *(uint32_t *)(picture_screen + current_address) = palette[pal_addr];
+                if (window_pass) {
+                    if (palette_idx) ppu_mark_obj_window(sprite_x + x);
+                    continue;
+                }
+
+                if (palette_idx) ppu_submit_pixel(sprite_x + x, (ppu_pixel_t){
+                    ppu_palette_color(pal_addr), LAYER_OBJ,
+                    sprite_priority, false, obj_mode == 1
+                });
             }
         }
     }
+}
+
+void render_obj(uint8_t px_priority) {
+    render_sprites(px_priority, false);
+}
+
+void render_obj_window(void) {
+    render_sprites(0, true);
 }

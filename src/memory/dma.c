@@ -3,8 +3,6 @@
 #include "../io/io_regs.h"
 #include "../debug/debugger.h"
 
-//TODO: Timing - DMA
-
 uint32_t dma_src_addr[4];
 uint32_t dma_dst_addr[4];
 
@@ -45,14 +43,30 @@ void dma_transfer(dma_timing_e timing) {
         if (dbg_enabled)
             dbg_on_dma(ch, dma_src_addr[ch], dma_dst_addr[ch], dma_count[ch], unit_size == 4);
 
-        while (dma_count[ch]--) {
-            if (dma_ch[ch].ctrl.w & DMA_32)
-                arm_writeWord(dma_dst_addr[ch],  arm_readWord(dma_src_addr[ch]));
-            else
-                arm_writeHalfWord(dma_dst_addr[ch], arm_readHalfWord(dma_src_addr[ch]));
+        if (dma_count[ch]) {
+            arm_cycles += 2;
 
-            dma_dst_addr[ch] += dst_inc;
-            dma_src_addr[ch] += src_inc;
+            if (unit_size == 4) {
+                arm_writeWord_nsq(dma_dst_addr[ch], arm_readWord_nsq(dma_src_addr[ch]));
+                dma_dst_addr[ch] += dst_inc;
+                dma_src_addr[ch] += src_inc;
+
+                while (--dma_count[ch]) {
+                    arm_writeWord_sq(dma_dst_addr[ch], arm_readWord_sq(dma_src_addr[ch]));
+                    dma_dst_addr[ch] += dst_inc;
+                    dma_src_addr[ch] += src_inc;
+                }
+            } else {
+                arm_writeHalfWord_nsq(dma_dst_addr[ch], arm_readHalfWord_nsq(dma_src_addr[ch]));
+                dma_dst_addr[ch] += dst_inc;
+                dma_src_addr[ch] += src_inc;
+
+                while (--dma_count[ch]) {
+                    arm_writeHalfWord_sq(dma_dst_addr[ch], arm_readHalfWord_sq(dma_src_addr[ch]));
+                    dma_dst_addr[ch] += dst_inc;
+                    dma_src_addr[ch] += src_inc;
+                }
+            }
         }
 
         if (dma_ch[ch].ctrl.w & DMA_IRQ)
@@ -81,13 +95,19 @@ void dma_transfer_fifo(uint8_t ch) {
 
     if (dbg_enabled) dbg_on_dma(ch, dma_src_addr[ch], dma_dst_addr[ch], 4, true);
 
-    for (i = 0; i < 4; i++) {
-        arm_writeWord(dma_dst_addr[ch], arm_readWord(dma_src_addr[ch]));
+    int8_t src_inc = 0;
+    switch ((dma_ch[ch].ctrl.w >> 7) & 3) {
+        case 0: src_inc =  4; break;
+        case 1: src_inc = -4; break;
+    }
 
-        switch ((dma_ch[ch].ctrl.w >> 7) & 3) {
-            case 0: dma_src_addr[ch] += 4; break;
-            case 1: dma_src_addr[ch] -= 4; break;
-        }
+    arm_cycles += 2;
+    arm_writeWord_nsq(dma_dst_addr[ch], arm_readWord_nsq(dma_src_addr[ch]));
+    dma_src_addr[ch] += src_inc;
+
+    for (i = 1; i < 4; i++) {
+        arm_writeWord_sq(dma_dst_addr[ch], arm_readWord_sq(dma_src_addr[ch]));
+        dma_src_addr[ch] += src_inc;
     }
 
     if (dma_ch[ch].ctrl.w & DMA_IRQ)

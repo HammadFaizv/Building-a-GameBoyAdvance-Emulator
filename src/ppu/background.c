@@ -3,185 +3,297 @@
 #include "sprites.h"
 
 #include "../memory/arm_bus.h"
+#include "../io/io_regs.h"
+#include "../platform/video_frontend.h"
 
-// Background layer rendering: text-mode tile maps, affine (rotation and scaling) backgrounds, and the mode 3/4/5 bitmap layers.
-//
-// (render_bg and mode 3/4 bitmap paths)
+#define BG_VRAM_SIZE  0x10000 // tiles and maps are in the first 64KB and rest in OBJ VRAM
 
-static const uint8_t bg_enable_mask[3] = { 0xf, 0x7, 0xc };
+// Per tiled mode: which BGs exist, and which of those are affine.
+//          BG0   BG1   BG2     BG3
+// mode 0   text  text  text    text
+// mode 1   text  text  affine  -
+// mode 2   -     -     affine  affine
+static const uint8_t layers_in_mode[3] = { 0xf, 0x7, 0xc };
+static const uint8_t affine_in_mode[3] = { 0x0, 0x4, 0xc };
+
+// MOSAIC block sizes in pixels: bits 0-3 BG width, 4-7 BG height,
+// 8-11 OBJ width, 12-15 OBJ height (each stored as size - 1).
+static inline uint8_t bg_mosaic_h(void) {
+    return (mosaic.b.b0 & 0xF) + 1;
+}
+
+static inline uint8_t bg_mosaic_v(void) {
+    return ((mosaic.b.b0 >> 4) & 0xF) + 1;
+}
+
+static inline uint8_t obj_mosaic_h(void) {
+    return ((mosaic.w >> 8) & 0xF) + 1;
+}
+
+static inline uint8_t obj_mosaic_v(void) {
+    return ((mosaic.w >> 12) & 0xF) + 1;
+}
+
+// x = [R][L] y = [down][up]
+static uint32_t text_map_block(uint8_t size, uint16_t x, uint16_t y) {
+    uint32_t right  = (x >> 8) & 1;
+    uint32_t bottom = (y >> 8) & 1;
+
+    switch (size) {
+        case 1:  return right * 2048;
+        case 2:  return bottom * 2048;
+        case 3:  return right * 2048 + bottom * 4096;
+        default: return 0;
+    }
+}
+
+static void draw_text_bg(uint8_t n) {
+    uint16_t ctrl = bg[n].ctrl.w;
+    uint32_t char_base = ((ctrl >> 2) & 0x03) << 14;
+    bool mosaic_enb =  (ctrl >> 6) & 1;
+    bool color_256 =  (ctrl >> 7) & 1;
+    uint32_t screen_base = ((ctrl >> 8) & 0x1f) << 11;
+    uint8_t  size =   ctrl >> 14;
+
+    uint8_t  mosaic_h = mosaic_enb ? bg_mosaic_h() : 1;
+    uint16_t mv_y = v_count.w;
+
+    if (mosaic_enb) mv_y -= mv_y % bg_mosaic_v();
+
+    uint16_t scroll = bg[n].hofs.w & 0x1ff;
+    uint16_t y = (mv_y + bg[n].vofs.w) & 0x1ff;
+
+    // One map fetch per pixel: a mosaic block can start mid-tile, so the
+    // source pixel isn't always the next one in the current tile.
+    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
+        uint16_t x = (scroll + sx - sx % mosaic_h) & 0x1ff;
+
+        uint32_t map_addr = screen_base + text_map_block(size, x, y) +
+                            ((y >> 3) & 0x1f) * 64 + ((x >> 3) & 0x1f) * 2;
+        uint16_t entry = vram[map_addr] | (vram[map_addr + 1] << 8);
+
+        uint16_t tile     = entry & 0x3ff;
+        uint8_t  col      = (x & 7) ^ ((entry & (1 << 10)) ? 7 : 0);
+        uint8_t  row      = (y & 7) ^ ((entry & (1 << 11)) ? 7 : 0);
+        uint16_t pal_base = color_256 ? 0 : (entry >> 12) * 16;
+
+        uint32_t addr;
+        uint8_t  index;
+
+        if (color_256) {
+            addr  = char_base + tile * 64 + row * 8 + col;
+            index = addr < BG_VRAM_SIZE ? vram[addr] : 0;
+        } else {
+            addr  = char_base + tile * 32 + row * 4 + (col >> 1);
+            index = addr < BG_VRAM_SIZE ? (vram[addr] >> ((col & 1) * 4)) & 0xf : 0;
+        }
+
+        ppu_pixel_t pxl;
+        pxl.color = ppu_palette_color(pal_base | index);
+        pxl.layer = LAYER_BG0 + n;
+        pxl.priority = ctrl & 3;
+        pxl.transparent = false;
+        pxl.semi_transparent = false;
+
+        if (index) ppu_submit_pixel(sx, pxl);
+    }
+}
+
+// Rotating/scaling layer. Each screen pixel maps to a BG coordinate through
+// the 8.8 matrix (PA PB; PC PD): +PA/+PC per pixel right, +PB/+PD per line
+// down (applied to the internal reference point, reloaded at VBlank). Maps are
+// square, one byte per entry, always 256 colours, no flips.
+static void draw_affine_bg(uint8_t n) {
+    uint16_t ctrl = bg[n].ctrl.w;
+    uint32_t char_base   = ((ctrl >> 2) & 0x03) << 14;
+    bool mosaic_enable = ((ctrl >> 6) & 1);
+    uint32_t screen_base = ((ctrl >> 8) & 0x1f) << 11;
+    bool wrap =  (ctrl >> 13) & 1;
+    int32_t  map_tiles   = 16 << (ctrl >> 14); // 16-128 tiles per side
+
+    int16_t pa = bg_pa[n].w;
+    int16_t pb = bg_pb[n].w;
+    int16_t pc = bg_pc[n].w;
+    int16_t pd = bg_pd[n].w;
+
+    // Reference points are 28-bit signed 20.8 fixed point
+    int32_t x = ((int32_t)bg_refxi[n].w << 4) >> 4;
+    int32_t y = ((int32_t)bg_refyi[n].w << 4) >> 4;
+
+    bg_refxi[n].w += pb;
+    bg_refyi[n].w += pd;
+
+    uint8_t mosaic_h = 1;
+
+    // Vertical mosaic repeats the first line of each block: step the
+    // reference point back to where it was on that line.
+    if (mosaic_enable) {
+        uint8_t lines_into_block = v_count.w % bg_mosaic_v();
+
+        x -= pb * lines_into_block;
+        y -= pd * lines_into_block;
+        mosaic_h = bg_mosaic_h();
+    }
+
+    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
+        int32_t mx       = sx - sx % mosaic_h;
+        int32_t sample_x = x + pa * mx;
+        int32_t sample_y = y + pc * mx;
+
+        int32_t tile_x = sample_x >> 11;
+        int32_t tile_y = sample_y >> 11;
+
+        if (wrap) {
+            tile_x &= map_tiles - 1;
+            tile_y &= map_tiles - 1;
+        } else if (tile_x < 0 || tile_x >= map_tiles || tile_y < 0 || tile_y >= map_tiles) {
+            continue;
+        }
+
+        uint8_t tile  = vram[screen_base + tile_y * map_tiles + tile_x];
+        uint8_t index = vram[char_base + tile * 64 + ((sample_y >> 8) & 7) * 8 + ((sample_x >> 8) & 7)];
+
+        ppu_pixel_t pxl;
+        pxl.color = ppu_palette_color(index);
+        pxl.layer = LAYER_BG0 + n;
+        pxl.priority = ctrl & 3;
+        pxl.transparent = false;
+        pxl.semi_transparent = false;
+
+        if (index) ppu_submit_pixel(sx, pxl);
+    }
+}
+
+// Painter's algorithm: priority 3 (back) to 0 (front); within a priority BG3
+// first so BG0 ends on top; sprites of each priority go over its BGs.
+static void draw_tiled_layers(uint8_t mode) {
+    uint8_t enabled = (disp_cnt.w >> 8) & layers_in_mode[mode];
+
+    for (int8_t priority = 3; priority >= 0; priority--) {
+        for (int8_t n = 3; n >= 0; n--) {
+            if (!(enabled & (1 << n)) || (int8_t)(bg[n].ctrl.w & 3) != priority) continue;
+
+            if (affine_in_mode[mode] & (1 << n))
+                draw_affine_bg(n);
+            else
+                draw_text_bg(n);
+        }
+
+        render_obj(priority);
+    }
+}
+
+// Mode 3: one 240x160 frame of 16-bit colours.
+static void draw_mode3(void) {
+    // uint32_t addr = v_count.w * SCREEN_WIDTH * 2;
+    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
+    uint16_t sy = v_count.w;
+
+    if(mos_enb) {
+        uint8_t mv = bg_mosaic_v();
+        sy -= sy % mv;
+    }
+
+    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
+        uint16_t x = sx;
+
+        if(mos_enb) {
+            uint8_t mh = bg_mosaic_h();
+            x -= x % mh;
+        }
+        uint32_t addr = (sy * SCREEN_WIDTH + x) * 2;
+
+        ppu_pixel_t pxl;
+        pxl.color = vram[addr] | (vram[addr + 1] << 8);
+        pxl.layer = LAYER_BG2;
+        pxl.priority = bg[2].ctrl.w & 3;
+        pxl.transparent = false;
+        pxl.semi_transparent = false;
+
+        ppu_submit_pixel(sx, pxl);
+    }
+}
+
+// Mode 4: two 240x160 pages of 8-bit palette indices; DISPCNT bit 4 picks one.
+static void draw_mode4(void) {
+    uint32_t page = (disp_cnt.w >> 4) & 1;
+    // uint32_t addr = page * 0xa000 + v_count.w * SCREEN_WIDTH;
+    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
+    uint16_t sy = v_count.w;
+
+    if(mos_enb) {
+        uint8_t mv = bg_mosaic_v();
+        sy -= sy % mv;
+    }
+
+    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
+        uint16_t x = sx;
+
+        if(mos_enb) {
+            uint8_t mh = bg_mosaic_h();
+            x -= x % mh;
+        }
+
+        uint32_t addr = page * 0xa000 + (sy * SCREEN_WIDTH + x);
+
+        ppu_pixel_t pxl;
+        pxl.color = ppu_palette_color(vram[addr]);
+        pxl.layer = LAYER_BG2;
+        pxl.priority = bg[2].ctrl.w & 3;
+        pxl.transparent = false;
+        pxl.semi_transparent = false;
+
+        ppu_submit_pixel(sx, pxl);
+    }
+}
+
+// Mode 5: two 160x128 pages of 16-bit colours; DISPCNT bit 4 picks one. The
+// rest of the screen shows the backdrop.
+static void draw_mode5(void) {
+    if (v_count.w >= 128) return;
+
+    uint32_t page = (disp_cnt.w >> 4) & 1;
+    // uint32_t addr = page * 0xa000 + v_count.w * 160 * 2;
+    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
+    uint16_t sy = v_count.w;
+
+    if(mos_enb) {
+        uint8_t mv = bg_mosaic_v();
+        sy -= sy % mv;
+    }
+
+    for (uint16_t sx = 0; sx < 160; sx++) {
+        uint16_t x = sx;
+
+        if(mos_enb) {
+            uint8_t mh = bg_mosaic_h();
+            x -= x % mh;
+        }
+
+        uint32_t addr = page * 0xa000 + (sy * 160 + x) * 2;
+
+        ppu_pixel_t pxl;
+        pxl.color = vram[addr] | (vram[addr + 1] << 8);
+        pxl.layer = LAYER_BG2;
+        pxl.priority = bg[2].ctrl.w & 3;
+        pxl.transparent = false;
+        pxl.semi_transparent = false;
+
+        ppu_submit_pixel(sx, pxl);
+    }
+}
 
 void render_bg(void) {
-    uint8_t video_mode = disp_cnt.w & 7;
+    uint8_t   mode = disp_cnt.w & 7;
 
-    uint32_t surface_address = v_count.w * 240 * 4;
+    if (mode >= 3 && !(disp_cnt.w & BG2_ENB)) return;
 
-    switch (video_mode) {
+    switch (mode) {
         case 0:
         case 1:
-        case 2: {
-            uint8_t enabled_bgs = (disp_cnt.w >> 8) & bg_enable_mask[video_mode];
-
-            int8_t px_priority, bg_index;
-
-            for (px_priority = 3; px_priority >= 0; px_priority--) {
-                for (bg_index = 3; bg_index >= 0; bg_index--) {
-                    if (!(enabled_bgs & (1 << bg_index))) continue;
-                    if ((bg[bg_index].ctrl.w & 3) != px_priority) continue;
-
-                    uint32_t char_base_addr   = ((bg[bg_index].ctrl.w >>  2) & 0x3)  << 14;
-                    bool     is_256_col       =  (bg[bg_index].ctrl.w >>  7) & 0x1;
-                    uint16_t screen_base_addr = ((bg[bg_index].ctrl.w >>  8) & 0x1f) << 11;
-                    bool     affine_wrap      =  (bg[bg_index].ctrl.w >> 13) & 0x1;
-                    uint16_t screen_size      =  (bg[bg_index].ctrl.w >> 14);
-
-                    bool is_affine = video_mode == 2 || (video_mode == 1 && bg_index == 2);
-
-                    uint32_t current_address = surface_address;
-
-                    if (is_affine) {
-                        int16_t affine_pa = bg_pa[bg_index].w;
-                        int16_t affine_pb = bg_pb[bg_index].w;
-                        int16_t affine_pc = bg_pc[bg_index].w;
-                        int16_t affine_pd = bg_pd[bg_index].w;
-
-                        int32_t offset_x = ((int32_t)bg_refxi[bg_index].w << 4) >> 4;
-                        int32_t offset_y = ((int32_t)bg_refyi[bg_index].w << 4) >> 4;
-
-                        bg_refxi[bg_index].w += affine_pb;
-                        bg_refyi[bg_index].w += affine_pd;
-
-                        uint8_t tile_map_size = 16 << screen_size;
-                        uint8_t tile_map_mask = tile_map_size - 1;
-
-                        uint8_t x;
-
-                        for (x = 0; x < 240;
-                            x++,
-                            offset_x += affine_pa,
-                            offset_y += affine_pc,
-                            current_address += 4) {
-                            
-                            int32_t tile_map_x = offset_x >> 11;
-                            int32_t tile_map_y = offset_y >> 11;
-
-                            if (affine_wrap) {
-                                tile_map_x &= tile_map_mask;
-                                tile_map_y &= tile_map_mask;
-                            } else {
-                                if (tile_map_x < 0 || tile_map_x >= tile_map_size) continue;
-                                if (tile_map_y < 0 || tile_map_y >= tile_map_size) continue;
-                            }
-
-                            uint16_t pixel_x_in_tile = (offset_x >> 8) & 7;
-                            uint16_t pixel_y_in_tile = (offset_y >> 8) & 7;
-
-                            uint32_t map_addr = screen_base_addr + tile_map_y * tile_map_size + tile_map_x;
-
-                            uint32_t vram_addr = char_base_addr + vram[map_addr] * 64 + pixel_y_in_tile * 8 + pixel_x_in_tile;
-
-                            uint16_t palette_idx = vram[vram_addr];
-
-                            if (palette_idx) *(uint32_t *)(picture_screen + current_address) = palette[palette_idx];
-                        }
-                    } else {
-                        uint16_t offset_y     = v_count.w + bg[bg_index].vofs.w;
-                        uint16_t tile_map_y   = offset_y >> 3;
-                        uint16_t screen_y     = (tile_map_y >> 5) & 1;
-
-                        uint8_t x;
-
-                        for (x = 0; x < 240; x++) {
-                            uint16_t offset_x     = x + bg[bg_index].hofs.w;
-                            uint16_t tile_map_x   = offset_x >> 3;
-                            uint16_t screen_x     = (tile_map_x >> 5) & 1;
-
-                            uint16_t pixel_x_in_tile = offset_x & 7;
-                            uint16_t pixel_y_in_tile = offset_y & 7;
-
-                            uint16_t palette_idx;
-                            uint16_t palette_base = 0;
-
-                            uint32_t map_addr = screen_base_addr + (tile_map_y & 0x1f) * 32 * 2 + (tile_map_x & 0x1f) * 2;
-
-                            switch (screen_size) {
-                                case 1: map_addr += screen_x * 2048; break;
-                                case 2: map_addr += screen_y * 2048; break;
-                                case 3: map_addr += screen_x * 2048 + screen_y * 4096; break;
-                            }
-
-                            uint16_t tile = vram[map_addr + 0] | (vram[map_addr + 1] << 8);
-
-                            uint16_t char_number= (tile >>  0) & 0x3ff;
-                            bool     flip_x     = (tile >> 10) & 0x1;
-                            bool     flip_y     = (tile >> 11) & 0x1;
-                            uint8_t  char_pal   = (tile >> 12) & 0xf;
-
-                            if (!is_256_col) palette_base = char_pal * 16;
-
-                            if (flip_x) pixel_x_in_tile ^= 7;
-                            if (flip_y) pixel_y_in_tile ^= 7;
-
-                            uint32_t vram_addr;
-
-                            if (is_256_col) {
-                                vram_addr = char_base_addr + char_number * 64 + pixel_y_in_tile * 8 + pixel_x_in_tile;
-                                palette_idx = vram[vram_addr];
-                            } else {
-                                vram_addr = char_base_addr + char_number * 32 + pixel_y_in_tile * 4 + (pixel_x_in_tile >> 1);
-                                palette_idx = (vram[vram_addr] >> (pixel_x_in_tile & 1) * 4) & 0xf;
-                            }
-
-                            uint32_t pal_addr = palette_idx | palette_base;
-
-                            if (palette_idx) *(uint32_t *)(picture_screen + current_address) = palette[pal_addr];
-
-                            current_address += 4;
-                        }
-                    }
-                }
-
-                render_obj(px_priority);
-            }
-        }
-        break;
-
-        case 3: {
-            uint8_t x;
-            uint32_t frame_address = v_count.w * 480;
-
-            for (x = 0; x < 240; x++) {
-                uint16_t pixel = vram[frame_address + 0] | (vram[frame_address + 1] << 8);
-
-                uint8_t r = ((pixel >>  0) & 0x1f) << 3;
-                uint8_t g = ((pixel >>  5) & 0x1f) << 3;
-                uint8_t b = ((pixel >> 10) & 0x1f) << 3;
-
-                uint32_t rgba = 0xff;
-
-                rgba |= (r | (r >> 5)) <<  8;
-                rgba |= (g | (g >> 5)) << 16;
-                rgba |= (b | (b >> 5)) << 24;
-
-                *(uint32_t *)(picture_screen + surface_address) = rgba;
-
-                surface_address += 4;
-                frame_address += 2;
-            }
-        }
-        break;
-
-        case 4: {
-            uint8_t x, active_frame = (disp_cnt.w >> 4) & 1;
-            uint32_t frame_address = 0xa000 * active_frame + v_count.w * 240;
-
-            for (x = 0; x < 240; x++) {
-                uint8_t palette_idx = vram[frame_address++];
-
-                *(uint32_t *)(picture_screen + surface_address) = palette[palette_idx];
-
-                surface_address += 4;
-            }
-        }
-        break;
+        case 2: draw_tiled_layers(mode); break;
+        case 3: draw_mode3();              break;
+        case 4: draw_mode4();              break;
+        case 5: draw_mode5();              break;
     }
 }

@@ -429,19 +429,19 @@ void io_write(uint32_t address, uint8_t value) {
         case 0x04000203: int_ack.b.b1        &= ~value; break;
         case 0x04000204:
             wait_cnt.b.b0 = value;
-            update_ws();
+            update_waitState();
         break;
         case 0x04000205:
             wait_cnt.b.b1 = value;
-            update_ws();
+            update_waitState();
         break;
         case 0x04000206:
             wait_cnt.b.b2 = value;
-            update_ws();
+            update_waitState();
         break;
         case 0x04000207:
             wait_cnt.b.b3 = value;
-            update_ws();
+            update_waitState();
         break;
         case 0x04000208:
             int_enb_m.b.b0 = value;
@@ -478,7 +478,7 @@ static const uint8_t ws1_s_lut[2] = { 4, 1 };
 static const uint8_t ws2_s_lut[2] = { 8, 1 };
 static const uint8_t ws_n_lut[4]  = { 4, 3, 2, 8 };
 
-void update_ws() {
+void update_waitState() {
     waitState_nsq[0] = ws_n_lut[(wait_cnt.w >> 2) & 3];
     waitState_nsq[1] = ws_n_lut[(wait_cnt.w >> 5) & 3];
     waitState_nsq[2] = ws_n_lut[(wait_cnt.w >> 8) & 3];

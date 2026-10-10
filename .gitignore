@@ -11,3 +11,7 @@ saves/*.sav
 !roms/README.md
 !saves/README.md
 notes
+
+# X-ray inspector (tools/xray)
+.venv/
+__pycache__/

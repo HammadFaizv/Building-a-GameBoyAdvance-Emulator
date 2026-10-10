@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "debugger.h"
+#include "dbg_server.h"
 #include "disasm.h"
 #include "../core/cpu.h"
 #include "../memory/arm_bus.h"
@@ -71,6 +72,7 @@ static struct {
 
     uint8_t  catch_exc;   // bit per vector index (vector >> 2)
     bool     catch_vblank;
+    bool     vblank_once; // one-shot catch_vblank, for frame stepping
     bool     catch_hblank;
     int32_t  catch_line;
     uint8_t  catch_dma;   // bit per channel
@@ -82,6 +84,7 @@ static struct {
     bool     trace;
     uint32_t cur_pc;
     uint64_t insn_count;
+    uint64_t frame_count;
 
     char     last_line[256];
     uint32_t x_next;
@@ -456,6 +459,7 @@ static void cmd_help(void) {
         "  dis [addr] [n] [arm|thumb]   disassemble\n"
         "  bt                           call stack\n"
         "  io                           key I/O registers, DMA channels, timers\n"
+        "  ppu                          display registers: BGs, affine, mosaic, windows, blend\n"
         "  info                         debugger status\n"
         "Modification\n"
         "  set <reg> <value>            r0-r15, sp, lr, pc, cpsr\n"
@@ -915,6 +919,57 @@ static void cmd_io(void) {
     }
 }
 
+// Display registers, decoded. Read straight from the latched values, so no
+// read side effects (MOSAIC and most of these are write-only on hardware).
+static void cmd_ppu(void) {
+    uint16_t dispcnt = disp_cnt.w & 0xffff;
+    uint8_t  mode    = dispcnt & 7;
+    int i;
+
+    printf("DISPCNT  %04x  mode %d  page %d  obj-map %s  forced-blank %s\n",
+        dispcnt, mode, (dispcnt >> 4) & 1, (dispcnt & MAP_1D_FLAG) ? "1D" : "2D",
+        (dispcnt & 0x80) ? "on" : "off");
+    printf("         BG0 %c  BG1 %c  BG2 %c  BG3 %c  OBJ %c  WIN0 %c  WIN1 %c  OBJWIN %c\n",
+        (dispcnt & BG0_ENB) ? '+' : '-', (dispcnt & BG1_ENB) ? '+' : '-',
+        (dispcnt & BG2_ENB) ? '+' : '-', (dispcnt & BG3_ENB) ? '+' : '-',
+        (dispcnt & OBJ_ENB) ? '+' : '-', (dispcnt & 0x2000) ? '+' : '-',
+        (dispcnt & 0x4000) ? '+' : '-', (dispcnt & 0x8000) ? '+' : '-');
+    printf("VCOUNT   %3d\n", v_count.w & 0xffff);
+
+    for (i = 0; i < 4; i++) {
+        uint16_t ctrl = bg[i].ctrl.w & 0xffff;
+
+        printf("BG%dCNT   %04x  prio %d  char %04x  screen %04x  size %d  %s  mosaic %s%s"
+               "  hofs %03x  vofs %03x\n",
+            i, ctrl, ctrl & 3, ((ctrl >> 2) & 3) << 14, ((ctrl >> 8) & 0x1f) << 11,
+            ctrl >> 14, (ctrl & 0x80) ? "256c" : " 16c", (ctrl & 0x40) ? "on " : "off",
+            (ctrl & 0x2000) ? "  wrap" : "      ",
+            bg[i].hofs.w & 0x1ff, bg[i].vofs.w & 0x1ff);
+    }
+
+    for (i = 2; i < 4; i++) {
+        printf("BG%d affine  pa %04x pb %04x pc %04x pd %04x  ref %07x,%07x  (current %07x,%07x)\n",
+            i, bg_pa[i].w & 0xffff, bg_pb[i].w & 0xffff, bg_pc[i].w & 0xffff, bg_pd[i].w & 0xffff,
+            bg_refxe[i].w & 0xfffffff, bg_refye[i].w & 0xfffffff,
+            bg_refxi[i].w & 0xfffffff, bg_refyi[i].w & 0xfffffff);
+    }
+
+    uint16_t mos = mosaic.w & 0xffff;
+
+    printf("MOSAIC   %04x  bg %dx%d  obj %dx%d\n", mos,
+        (mos & 0xf) + 1, ((mos >> 4) & 0xf) + 1, ((mos >> 8) & 0xf) + 1, ((mos >> 12) & 0xf) + 1);
+
+    for (i = 0; i < 2; i++) {
+        uint16_t h = win_h[i].w & 0xffff, v = win_v[i].w & 0xffff;
+
+        printf("WIN%d     x %3d-%3d  y %3d-%3d\n", i, h >> 8, h & 0xff, v >> 8, v & 0xff);
+    }
+
+    printf("WININ    %04x  WINOUT %04x\n", win_in.w & 0xffff, win_out.w & 0xffff);
+    printf("BLDCNT   %04x  BLDALPHA %04x  BLDY %04x\n",
+        bld_cnt.w & 0xffff, bld_alpha.w & 0xffff, bld_bright.w & 0xffff);
+}
+
 static void cmd_info(void) {
     printf("pc 0x%08x  %s/%s%s\n", dbg.cur_pc, mode_name(arm_registers.cpsr & 0x1f),
         arm_in_thumb() ? "thumb" : "arm", int_halt ? "  [halted, waiting for IRQ]" : "");
@@ -1013,6 +1068,7 @@ static bool run_command(int argc, char **argv) {
     else if (!strcmp(cmd, "set"))                       cmd_set(argc, argv);
     else if (!strcmp(cmd, "poke"))                      cmd_poke(argc, argv);
     else if (!strcmp(cmd, "io"))                        cmd_io();
+    else if (!strcmp(cmd, "ppu"))                       cmd_ppu();
     else if (!strcmp(cmd, "info"))                      cmd_info();
     else if (!strcmp(cmd, "h") || !strcmp(cmd, "help")) cmd_help();
     else if (!strcmp(cmd, "trace")) {
@@ -1051,6 +1107,16 @@ static void repl(void) {
     in_prompt        = 1;
 
     show_stop();
+
+    if (dbg_server_running()) {
+        dbg_server_pause();
+
+        dbg.reason[0]   = '\0';
+        in_prompt       = 0;
+        break_requested = 0;
+        return;
+    }
+
     dbg.reason[0] = '\0';
 
     for (;;) {
@@ -1260,10 +1326,14 @@ void dbg_on_dma(uint8_t ch, uint32_t src, uint32_t dst, uint32_t count, bool wor
 }
 
 void dbg_on_scanline(uint16_t line) {
-    if (dbg.catch_line == line)
+    if (line == 0) dbg.frame_count++;
+
+    if (dbg.catch_line == line) {
         request_stop("Scanline %u", line);
-    else if (dbg.catch_vblank && line == 160)
+    } else if ((dbg.catch_vblank || dbg.vblank_once) && line == 160) {
+        dbg.vblank_once = false;
         request_stop("VBlank (scanline 160)");
+    }
 }
 
 void dbg_on_hblank(uint16_t line) {
@@ -1272,4 +1342,68 @@ void dbg_on_hblank(uint16_t line) {
 
 void dbg_on_timer_overflow(uint8_t timer) {
     if (dbg.catch_timer & (1 << timer)) request_stop("Timer%u overflow", timer);
+}
+
+//================Debug server API================
+
+bool dbg_peek(uint32_t addr, uint8_t size, uint32_t *out) {
+    return peek(addr, size, out);
+}
+
+bool dbg_poke(uint32_t addr, uint8_t size, uint32_t value) {
+    return poke(addr, size, value);
+}
+
+bool dbg_exec_command(const char *line) {
+    char work[256];
+    char *argv[MAX_ARGS];
+
+    snprintf(work, sizeof(work), "%s", line);
+
+    int argc = tokenize(work, argv);
+
+    return argc > 0 && run_command(argc, argv);
+}
+
+const char *dbg_stop_reason(void) {
+    return dbg.reason;
+}
+
+uint32_t dbg_pc(void) {
+    return exec_pc();
+}
+
+uint64_t dbg_instruction_count(void) {
+    return dbg.insn_count;
+}
+
+uint64_t dbg_frame_count(void) {
+    return dbg.frame_count;
+}
+
+void dbg_stop_at_vblank(void) {
+    dbg.vblank_once = true;
+}
+
+int dbg_list_breakpoints(uint32_t *addr, uint32_t *hits, int max) {
+    int i;
+
+    for (i = 0; i < dbg.bp_count && i < max; i++) {
+        addr[i] = dbg.bp[i].addr;
+        hits[i] = dbg.bp[i].hits;
+    }
+
+    return dbg.bp_count;
+}
+
+int dbg_list_watchpoints(uint32_t *addr, uint32_t *len, uint8_t *kind, int max) {
+    int i;
+
+    for (i = 0; i < dbg.wp_count && i < max; i++) {
+        addr[i] = dbg.wp[i].addr;
+        len[i]  = dbg.wp[i].len;
+        kind[i] = dbg.wp[i].kind;
+    }
+
+    return dbg.wp_count;
 }
