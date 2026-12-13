@@ -12,7 +12,11 @@
 #include "../memory/arm_bus.h"
 #include "interrupts.h"
 
-#define ROR(val, s)  (((val) >> (s)) | ((val) << (32 - (s))))
+static inline uint32_t arm_rotate_right(uint32_t value, unsigned shift) {
+    shift &= 31;
+    return shift ? (value >> shift) | (value << (32 - shift)) : value;
+}
+#define ROR(val, s) arm_rotate_right((uint32_t)(val), (unsigned)(s))
 #define SBIT(op)     ((op & (1 << 20)) ? 1 : 0)
 
 #define ARM_BYTE_SZ   1
@@ -21,7 +25,7 @@
 #define ARM_DWORD_SZ  8
 
 //PSR flags
-#define ARM_N  (1 << 31) //Negative
+#define ARM_N  (1u << 31) //Negative
 #define ARM_Z  (1 << 30) //Zero
 #define ARM_C  (1 << 29) //Carry
 #define ARM_V  (1 << 28) //Overflow
@@ -174,6 +178,8 @@ typedef struct {
     uint8_t  rt;
     uint32_t addr;
     int32_t  disp;
+    bool writeback;
+    uint32_t writeback_value;
 } arm_memio_t;
 
 typedef enum {

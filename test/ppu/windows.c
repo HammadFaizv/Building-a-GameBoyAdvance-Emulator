@@ -1,11 +1,11 @@
-// Standalone integration tests for window coverage and composition.
+/* Tests WIN0/WIN1/OBJ-window priority, exclusive and wrapped bounds, layer visibility, effect gating and real OBJ tile coverage. Supplies synthetic registers, OAM and VRAM and checks the resulting scanline pixels. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include "../../src/ppu/ppu.c"
 #include "../../src/ppu/sprites.c"
 
-io_reg disp_cnt, v_count, bld_cnt, bld_alpha, bld_bright;
+io_reg disp_cnt, v_count, bld_cnt, bld_alpha, bld_bright, mosaic;
 io_reg win_h[2], win_v[2], win_in, win_out;
 static uint8_t palette_ram[1024], sprite_ram[1024], video_ram[0x18000];
 uint8_t *pram = palette_ram, *oam = sprite_ram, *vram = video_ram;

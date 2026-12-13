@@ -142,4 +142,22 @@ The basic idea to build memory will be using 3 layers of function calls.
  * Third, the logic implemented which imitates like hardware.
 
 
- 
+
+## Regression tests
+
+Requires GCC, SDL2 development libraries and pthreads; tests run headlessly
+without a BIOS image or game ROM. C11 is required for the audio queue atomics.
+
+```sh
+make test               # all eight regression programs
+make test-sanitize      # same suite with undefined-behavior checks
+make test-audio-thread  # audio producer/callback stress test with ThreadSanitizer
+```
+
+Every test `.c` begins with its coverage and test method. The suite covers
+window/alpha composition, sprite mosaic (including OBJ windows), bitmap BG2
+transforms, CPU shifts/flags/PC/writeback, timer overflow ordering, audio queue
+publication, bus mirrors/timing, DMA, Flash/EEPROM protocols and save round trips.
+Temporary save files are created in `/tmp` and removed after successful tests.
+These synthetic regressions do not replace hardware test ROMs or in-game visual
+and audio checks; the emulator still renders at scanline granularity.

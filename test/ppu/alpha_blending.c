@@ -1,4 +1,4 @@
-// Standalone compositor tests; unused frame scheduling is discarded at link time.
+/* Tests RGB555 alpha coefficients/clamping, target selection, sprite/backdrop blending, window effect gating and forced blank. Injects synthetic layer pixels into the real compositor and checks exact framebuffer colors. */
 #include <assert.h>
 #include <stdio.h>
 #include "../../src/ppu/ppu.c"

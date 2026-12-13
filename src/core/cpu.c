@@ -213,7 +213,7 @@ bool arm_cond(int8_t cond) {
 }
 // check and set negetive 32
 void arm_setn(uint32_t res) {
-    arm_flag_set(ARM_N, res & (1 << 31));
+    arm_flag_set(ARM_N, res & (1u << 31));
 }
 // check and set negetive 64
 void arm_setn64(uint64_t res) {

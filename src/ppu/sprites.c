@@ -68,7 +68,7 @@ static void render_sprites(uint8_t px_priority, bool window_pass) {
 
         if (sprite_y + half_height * 2 > 0xff) sprite_y -= 0x100;
 
-        if (sprite_y <= (int32_t)v_count.w && (sprite_y + half_height * 2 > v_count.w)) {
+        if (sprite_y <= (int32_t)v_count.w && (sprite_y + half_height * 2 > (int32_t)v_count.w)) {
             bool     is_mosaic  = (attribute_0 >> 12) & 0x1;
             bool     is_256_col = (attribute_0 >> 13) & 0x1;
             int16_t  sprite_x   = (attribute_1 >>  0) & 0x1ff;
@@ -81,31 +81,32 @@ static void render_sprites(uint8_t px_priority, bool window_pass) {
 
             if (sprite_x >= 256) sprite_x -= 512;
 
-            int32_t x, y = v_count.w - sprite_y;
-
-            if (!is_affine && flip_y) y ^= (y_tiles * 8) - 1;
-
+            unsigned mosaic_h = is_mosaic ? ((mosaic.w >> 8) & 15) + 1 : 1;
+            unsigned mosaic_v = is_mosaic ? ((mosaic.w >> 12) & 15) + 1 : 1;
+            int32_t sample_y = v_count.w - v_count.w % mosaic_v - sprite_y;
+            if (sample_y < 0) sample_y = 0;
             uint8_t tile_block_size = is_256_col ? 64 : 32;
-            uint8_t pixel_row_size  = is_256_col ?  8 :  4;
-
-            int32_t offset_x = affine_pa * -half_width + affine_pb * (y - half_height) + (x_tiles << 10);
-            int32_t offset_y = affine_pc * -half_width + affine_pd * (y - half_height) + (y_tiles << 10);
-
-            if (!is_affine && flip_x) {
-                offset_x = (x_tiles * 8 - 1) << 8;
-                affine_pa = -0x100;
-            }
+            uint8_t pixel_row_size  = is_256_col ? 8 : 4;
 
             uint32_t tile_row_stride = (disp_cnt.w & MAP_1D_FLAG) ? x_tiles * tile_block_size : 1024;
 
 
-            for (x = 0; x < half_width * 2;
-                x++,
-                offset_x += affine_pa,
-                offset_y += affine_pc) {
-                
-                if (sprite_x + x < 0) continue;
-                if (sprite_x + x >= 240) break;
+            for (int x = 0; x < half_width * 2; x++) {
+                int screen_x = sprite_x + x;
+                if (screen_x < 0) continue;
+                if (screen_x >= 240) break;
+                int sample_x = screen_x - screen_x % mosaic_h - sprite_x;
+                if (sample_x < 0) sample_x = 0;
+                int32_t offset_x, offset_y;
+                if (is_affine) {
+                    offset_x = affine_pa * (sample_x - half_width) +
+                               affine_pb * (sample_y - half_height) + (x_tiles << 10);
+                    offset_y = affine_pc * (sample_x - half_width) +
+                               affine_pd * (sample_y - half_height) + (y_tiles << 10);
+                } else {
+                    offset_x = (flip_x ? x_tiles * 8 - 1 - sample_x : sample_x) * 256;
+                    offset_y = (flip_y ? y_tiles * 8 - 1 - sample_y : sample_y) * 256;
+                }
 
                 uint32_t vram_addr;
                 uint32_t palette_idx;

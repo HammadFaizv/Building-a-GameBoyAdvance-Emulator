@@ -15,7 +15,7 @@ static arm_data_t t16_data_imm3_op() {
         .rd   = rd,
         .lhs  = arm_registers.reg[rn],
         .rhs  = imm,
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -30,7 +30,7 @@ static arm_data_t t16_data_imm8_op() {
         .rd   = rdn,
         .lhs  = arm_registers.reg[rdn],
         .rhs  = imm,
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -45,7 +45,7 @@ static arm_data_t t16_data_rdn3_op() {
         .rd   = rdn,
         .lhs  = arm_registers.reg[rdn],
         .rhs  = arm_registers.reg[rm],
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -60,7 +60,7 @@ static arm_data_t t16_data_neg_op() {
         .rd   = rd,
         .lhs  = 0,
         .rhs  = arm_registers.reg[rm],
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -76,7 +76,7 @@ static arm_data_t t16_data_reg_op() {
         .rd   = rd,
         .lhs  = arm_registers.reg[rn],
         .rhs  = arm_registers.reg[rm],
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -95,7 +95,7 @@ static arm_data_t t16_data_rdn4_op(bool s) {
         .rd   = rdn,
         .lhs  = arm_registers.reg[rdn],
         .rhs  = arm_registers.reg[rm],
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = s
     };
 
@@ -109,7 +109,7 @@ static arm_data_t t16_data_imm7sp_op() {
         .rd   = 13,
         .lhs  = arm_registers.reg[13],
         .rhs  = imm,
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 
@@ -145,7 +145,7 @@ static arm_data_t t16_data_imm5_op(bool rsh) {
         .rd   = rd,
         .lhs  = arm_registers.reg[rn],
         .rhs  = (rsh && imm == 0 ? 32 : imm),
-        .cout = false,
+        .cout = arm_flag_tst(ARM_C),
         .s    = true
     };
 

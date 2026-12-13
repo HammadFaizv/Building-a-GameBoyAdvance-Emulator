@@ -22,7 +22,7 @@ static arm_data_t arm_data_imm_op() {
         .rd   = rd,
         .lhs  = arm_registers.reg[rn],
         .rhs  = imm,
-        .cout = imm & (1 << 31),
+        .cout = shift ? (imm >> 31) : arm_flag_tst(ARM_C),
         .s    = SBIT(arm_op)
     };
 
@@ -42,7 +42,7 @@ static arm_shifter_t arm_data_regi(uint8_t rm, uint8_t type, uint8_t imm) {
         case 0: //LSL
             if (imm) {
                 out.val = m << imm;
-                out.cout = m & (1 << (32 - imm));
+                out.cout = m & (1u << (32 - imm));
             }
             break;
 
@@ -55,13 +55,13 @@ static arm_shifter_t arm_data_regi(uint8_t rm, uint8_t type, uint8_t imm) {
             else
                 out.val = (uint64_t)m >> imm;
 
-            out.cout = m & (1 << (imm - 1));
+            out.cout = m & (1u << (imm - 1));
             break;
 
         case 3: //ROR
             if (imm) {
                 out.val = ROR(m, imm);
-                out.cout = m & (1 << (imm - 1));
+                out.cout = m & (1u << (imm - 1));
             } else { //RRX
                 out.val = ROR((m & ~1) | c, 1);
                 out.cout = m & 1;
@@ -102,36 +102,24 @@ static arm_shifter_t arm_data_regr(uint8_t rm, uint8_t type, uint8_t rs) {
 
     uint8_t sh = arm_registers.reg[rs];
 
-    if (sh >= 32) {
-        if (type == 3) sh &= 0x1f;
-        if (type == 2 || sh == 0) sh = 32;
-
-        out.val = 0;
-        out.cout = 0;
-    }
-
-    if (sh && sh <= 32) {
-        uint32_t m = arm_registers.reg[rm];
-
+    uint32_t m = out.val; // PC includes the extra register-shift cycle.
+    if (sh) {
         switch (type) {
-            case 0: //LSL
-                out.val = (uint64_t)m << sh;
-                out.cout = m & (1 << (32 - sh));
+            case 0: // LSL
+                out.val = sh < 32 ? m << sh : 0;
+                out.cout = sh <= 32 && ((m >> (32 - sh)) & 1);
                 break;
-
-            case 1: //LSR
-            case 2: //ASR
-                if (type == 2)
-                    out.val = (int64_t)((int32_t)m) >> sh;
-                else
-                    out.val = (uint64_t)m >> sh;
-
-                out.cout = m & (1 << (sh - 1));
+            case 1: // LSR
+                out.val = sh < 32 ? m >> sh : 0;
+                out.cout = sh <= 32 && ((m >> (sh - 1)) & 1);
                 break;
-
-            case 3: //ROR
-                out.val = ROR((uint64_t)m, sh);
-                out.cout = m & (1 << (sh - 1));
+            case 2: // ASR
+                out.val = (int64_t)(int32_t)m >> (sh < 32 ? sh : 32);
+                out.cout = (m >> (sh < 32 ? sh - 1 : 31)) & 1;
+                break;
+            case 3: // ROR: a nonzero multiple of 32 preserves the value.
+                out.val = ROR(m, sh);
+                out.cout = out.val >> 31;
                 break;
         }
     }
@@ -154,7 +142,7 @@ static arm_data_t arm_data_regr_op() {
 
     arm_data_t data = {
         .rd   = rd,
-        .lhs  = arm_registers.reg[rn],
+        .lhs  = arm_registers.reg[rn] + (rn == 15 ? 4 : 0),
         .rhs  = shift.val,
         .cout = shift.cout,
         .s    = SBIT(arm_op)
@@ -326,7 +314,9 @@ static arm_memio_t arm_memio_imm_op() {
         disp = -imm;
 
     if (p)       op.addr     += disp;
-    if (!p || w) arm_registers.reg[rn] += disp;
+    op.rn = rn;
+    op.writeback = !p || w;
+    op.writeback_value = arm_registers.reg[rn] + disp;
 
     return op;
 }
@@ -358,7 +348,9 @@ static arm_memio_t arm_memio_reg_op() {
         disp = -shift.val;
 
     if (p)       op.addr     += disp;
-    if (!p || w) arm_registers.reg[rn] += disp;
+    op.rn = rn;
+    op.writeback = !p || w;
+    op.writeback_value = arm_registers.reg[rn] + disp;
 
     return op;
 }
@@ -374,10 +366,10 @@ static arm_memio_t arm_memio_immt_op() {
         .addr = arm_registers.reg[rn]
     };
 
-    if (u)
-        arm_registers.reg[rn] += imm;
-    else
-        arm_registers.reg[rn] -= imm;
+    op.rn = rn;
+    op.writeback = true;
+    op.writeback_value = u ? arm_registers.reg[rn] + imm
+                           : arm_registers.reg[rn] - imm;
 
     return op;
 }
@@ -397,10 +389,10 @@ static arm_memio_t arm_memio_regt_op() {
 
     arm_shifter_t shift = arm_data_regi(rm, type, imm);
 
-    if (u)
-        arm_registers.reg[rn] += shift.val;
-    else
-        arm_registers.reg[rn] -= shift.val;
+    op.rn = rn;
+    op.writeback = true;
+    op.writeback_value = u ? arm_registers.reg[rn] + shift.val
+                           : arm_registers.reg[rn] - shift.val;
 
     return op;
 }
@@ -432,7 +424,9 @@ static arm_memio_t arm_memio_immdh_op() {
         disp = -imm;
 
     if (p)       op.addr     += disp;
-    if (!p || w) arm_registers.reg[rn] += disp;
+    op.rn = rn;
+    op.writeback = !p || w;
+    op.writeback_value = arm_registers.reg[rn] + disp;
 
     return op;
 }
@@ -461,7 +455,9 @@ static arm_memio_t arm_memio_regdh_op() {
         disp = -arm_registers.reg[rm];
 
     if (p)       op.addr     += disp;
-    if (!p || w) arm_registers.reg[rn] += disp;
+    op.rn = rn;
+    op.writeback = !p || w;
+    op.writeback_value = arm_registers.reg[rn] + disp;
 
     return op;
 }

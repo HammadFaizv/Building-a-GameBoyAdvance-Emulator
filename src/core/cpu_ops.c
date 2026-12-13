@@ -115,17 +115,16 @@ void arm_logic(arm_data_t op, arm_logic_e inst) {
 }
 
 void arm_asr(arm_data_t op) {
-    int64_t val = (int32_t)op.lhs;
-    uint8_t sh = op.rhs;
-
-    if (sh > 32) sh = 32;
-
-    op.rhs = val >> sh;
-    op.cout = val & (1 << (sh - 1));
-
-    arm_registers.reg[op.rd] = op.rhs;
-
-    arm_logic_set(op, op.rhs);
+    uint32_t value = op.lhs;
+    unsigned shift = (uint8_t)op.rhs;
+    op.cout = arm_flag_tst(ARM_C);
+    if (shift) {
+        if (shift > 32) shift = 32;
+        op.cout = (value >> (shift - 1)) & 1;
+        value = (int64_t)(int32_t)value >> shift;
+    }
+    arm_registers.reg[op.rd] = value;
+    arm_logic_set(op, value);
 }
 
 void arm_lsl(arm_data_t op) {
@@ -142,7 +141,7 @@ void arm_lsl(arm_data_t op) {
         op.cout = 0;
     } else if (sh) {
         op.rhs = val << sh;
-        op.cout = val & (1 << (32 - sh));
+        op.cout = val & (1u << (32 - sh));
     }
 
     arm_registers.reg[op.rd] = op.rhs;
@@ -164,7 +163,7 @@ void arm_lsr(arm_data_t op) {
         op.cout = 0;
     } else if (sh) {
         op.rhs = val >> sh;
-        op.cout = val & (1 << (sh - 1));
+        op.cout = val & (1u << (sh - 1));
     }
 
     arm_registers.reg[op.rd] = op.rhs;
@@ -186,7 +185,7 @@ void arm_ror(arm_data_t op) {
         if (sh == 0) sh = 32;
 
         op.rhs = ROR(val, sh);
-        op.cout = val & (1 << (sh - 1));
+        op.cout = val & (1u << (sh - 1));
     }
 
     arm_registers.reg[op.rd] = op.rhs;
@@ -506,8 +505,14 @@ void arm_memio_stm_usr(arm_memio_t op) {
     arm_mode_set(mode);
 }
 
+static void arm_memio_writeback(arm_memio_t op) {
+    if (op.writeback) arm_registers.reg[op.rn] = op.writeback_value;
+}
+
 void arm_memio_ldr(arm_memio_t op) {
-    arm_registers.reg[op.rt] = arm_readWord_nsq(op.addr);
+    uint32_t value = arm_readWord_nsq(op.addr);
+    arm_memio_writeback(op);
+    arm_registers.reg[op.rt] = value;
 
     if (op.rt == 15) {
         arm_r15_align();
@@ -520,7 +525,9 @@ void arm_memio_ldr(arm_memio_t op) {
 }
 
 void arm_memio_ldrb(arm_memio_t op) {
-    arm_registers.reg[op.rt] = arm_readByte_nsq(op.addr);
+    uint32_t value = arm_readByte_nsq(op.addr);
+    arm_memio_writeback(op);
+    arm_registers.reg[op.rt] = value;
 
     if (op.rt == 15) {
         arm_r15_align();
@@ -533,7 +540,9 @@ void arm_memio_ldrb(arm_memio_t op) {
 }
 
 void arm_memio_ldrh(arm_memio_t op) {
-    arm_registers.reg[op.rt] = arm_readHalfWord_nsq(op.addr);
+    uint32_t value = arm_readHalfWord_nsq(op.addr);
+    arm_memio_writeback(op);
+    arm_registers.reg[op.rt] = value;
 
     if (op.rt == 15) {
         arm_r15_align();
@@ -546,10 +555,8 @@ void arm_memio_ldrh(arm_memio_t op) {
 }
 
 void arm_memio_ldrsb(arm_memio_t op) {
-    int32_t value = arm_readByte_nsq(op.addr);
-
-    value <<= 24;
-    value >>= 24;
+    int32_t value = (int8_t)arm_readByte_nsq(op.addr);
+    arm_memio_writeback(op);
 
     arm_registers.reg[op.rt] = value;
 
@@ -564,10 +571,9 @@ void arm_memio_ldrsb(arm_memio_t op) {
 }
 
 void arm_memio_ldrsh(arm_memio_t op) {
-    int32_t value = arm_readHalfWord_nsq(op.addr);
-
-    value <<= (op.addr & 1 ? 24 : 16);
-    value >>= (op.addr & 1 ? 24 : 16);
+    uint32_t raw = arm_readHalfWord_nsq(op.addr);
+    int32_t value = op.addr & 1 ? (int8_t)raw : (int16_t)raw;
+    arm_memio_writeback(op);
 
     arm_registers.reg[op.rt] = value;
 
@@ -582,8 +588,11 @@ void arm_memio_ldrsh(arm_memio_t op) {
 }
 
 void arm_memio_ldrd(arm_memio_t op) {
-    arm_registers.reg[op.rt]  = arm_readWord_nsq(op.addr + 0);
-    arm_registers.reg[op.rt2] = arm_readWord_sq(op.addr + 4);
+    uint32_t low = arm_readWord_nsq(op.addr);
+    uint32_t high = arm_readWord_sq(op.addr + 4);
+    arm_memio_writeback(op);
+    arm_registers.reg[op.rt] = low;
+    arm_registers.reg[op.rt2] = high;
 
     if (op.rt2 == 15) {
         arm_r15_align();
@@ -597,18 +606,21 @@ void arm_memio_ldrd(arm_memio_t op) {
 
 void arm_memio_str(arm_memio_t op) {
     arm_writeWord_nsq(op.addr, arm_memio_reg_get(op.rt));
+    arm_memio_writeback(op);
 
     arm_cycles_s_to_n();
 }
 
 void arm_memio_strb(arm_memio_t op) {
     arm_writeByte_nsq(op.addr, arm_memio_reg_get(op.rt));
+    arm_memio_writeback(op);
 
     arm_cycles_s_to_n();
 }
 
 void arm_memio_strh(arm_memio_t op) {
     arm_writeHalfWord_nsq(op.addr, arm_memio_reg_get(op.rt));
+    arm_memio_writeback(op);
 
     arm_cycles_s_to_n();
 }
@@ -616,6 +628,7 @@ void arm_memio_strh(arm_memio_t op) {
 void arm_memio_strd(arm_memio_t op) {
     arm_writeWord_nsq(op.addr + 0, arm_memio_reg_get(op.rt));
     arm_writeWord_sq(op.addr + 4, arm_memio_reg_get(op.rt2));
+    arm_memio_writeback(op);
 
     arm_cycles_s_to_n();
 }

@@ -255,5 +255,4 @@ void run_frame(void) {
 
     video_frontend_present();
 
-    apu_buffer_wrap(&apu);
 }

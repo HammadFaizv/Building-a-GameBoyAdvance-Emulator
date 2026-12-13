@@ -8,6 +8,7 @@
  */
 
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include "square_channel.h"
 #include "wave_channel.h"
@@ -46,12 +47,11 @@ typedef struct {
     int16_t left_out;
     int16_t right_out;
 
-    // Ring buffer between the emulation thread (writes, apu_clock) and the
-    // SDL audio thread (reads, apu_mix). Cursors only grow; apu_buffer_wrap
-    // folds them back before they overflow.
-    int16_t  buffer[APU_BUFFER_SIZE];
-    uint32_t write_cursor;
-    uint32_t play_cursor;
+    // Single producer (emulation), single consumer (audio callback).
+    // Release/acquire cursor publication protects the non-atomic samples.
+    int16_t buffer[APU_BUFFER_SIZE];
+    _Atomic uint32_t write_cursor;
+    _Atomic uint32_t play_cursor;
 } APU;
 
 extern APU apu;
@@ -69,7 +69,5 @@ uint8_t apu_read_byte(APU *apu, uint32_t address);
 // SDL audio callback: pass &apu as the userdata.
 void apu_mix(void *userdata, uint8_t *stream, int len);
 
-// Call once per frame.
-void apu_buffer_wrap(APU *apu);
 
 #endif

@@ -40,8 +40,8 @@ void apu_init(APU *apu) {
     apu->right_out = 0;
 
     memset(apu->buffer, 0, sizeof(apu->buffer));
-    apu->write_cursor = TARGET_LAG;
-    apu->play_cursor  = 0;
+    atomic_init(&apu->write_cursor, TARGET_LAG);
+    atomic_init(&apu->play_cursor, 0);
 }
 
 static int16_t clip(int32_t value) {
@@ -122,6 +122,17 @@ static void mix_sample(APU *apu, int32_t *left, int32_t *right) {
     *right = psg_right + direct_right;
 }
 
+// Drop a new sample when full; overwriting an unread slot would race with
+// the callback. Unsigned cursor subtraction also works across uint32 wrap.
+static void queue_sample(APU *apu, int16_t left, int16_t right) {
+    uint32_t write = atomic_load_explicit(&apu->write_cursor, memory_order_relaxed);
+    uint32_t read = atomic_load_explicit(&apu->play_cursor, memory_order_acquire);
+    if (write - read > APU_BUFFER_SIZE - 2) return;
+    apu->buffer[write & APU_BUFFER_MASK] = left;
+    apu->buffer[(write + 1) & APU_BUFFER_MASK] = right;
+    atomic_store_explicit(&apu->write_cursor, write + 2, memory_order_release);
+}
+
 // One stereo sample is produced every APU_SAMPLE_CYCLES; while the master
 // enable is off the stream carries silence so the audio thread never replays
 // stale data.
@@ -158,8 +169,7 @@ void apu_clock(APU *apu, uint32_t cpu_cycles) {
         apu->left_out  = clip(left);
         apu->right_out = clip(right);
 
-        apu->buffer[apu->write_cursor++ & APU_BUFFER_MASK] = apu->left_out;
-        apu->buffer[apu->write_cursor++ & APU_BUFFER_MASK] = apu->right_out;
+        queue_sample(apu, apu->left_out, apu->right_out);
     }
 }
 
@@ -386,37 +396,23 @@ uint8_t apu_read_byte(APU *apu, uint32_t address) {
 
 void apu_mix(void *userdata, uint8_t *stream, int len) {
     APU *apu = userdata;
+    memset(stream, 0, len);
     int16_t *out = (int16_t *)stream;
-    int i;
+    uint32_t read = atomic_load_explicit(&apu->play_cursor, memory_order_relaxed);
+    uint32_t write = atomic_load_explicit(&apu->write_cursor, memory_order_acquire);
+    uint32_t available = write - read;
 
-    // Writer lapped the reader (audio device stalled): skip to fresh samples.
-    if (apu->write_cursor - apu->play_cursor > APU_BUFFER_SIZE - TARGET_LAG)
-        apu->play_cursor = apu->write_cursor - TARGET_LAG;
-
-    for (i = 0; i < len / 2; i += 2) {
-        // Underrun (emulation stalled, e.g. paused in the debugger): play silence
-        // rather than samples that have not been written yet.
-        if ((int32_t)(apu->write_cursor - apu->play_cursor) < 2) {
-            out[i] = out[i + 1] = 0;
-            continue;
-        }
-
-        out[i]     = apu->buffer[apu->play_cursor++ & APU_BUFFER_MASK] * 64;
-        out[i + 1] = apu->buffer[apu->play_cursor++ & APU_BUFFER_MASK] * 64;
+    // Only the consumer skips old samples. Never advance beyond published data.
+    if (available > TARGET_LAG + APU_DEVICE_SAMPLES * APU_CHANNELS) {
+        read = write - TARGET_LAG;
+        available = TARGET_LAG;
     }
-
-    // Correct 1/32nd of the lag error each callback, so small speed differences
-    // between the emulation and the audio clock never drift into a glitch.
-    int32_t error = (int32_t)(apu->write_cursor - apu->play_cursor) - TARGET_LAG;
-
-    apu->play_cursor += (error / 32) & ~1;
-}
-
-// Folds both cursors back into the buffer range once they are on the same lap,
-// before either can overflow 32 bits. Safe to call as often as you like.
-void apu_buffer_wrap(APU *apu) {
-    if ((apu->play_cursor / APU_BUFFER_SIZE) == (apu->write_cursor / APU_BUFFER_SIZE)) {
-        apu->play_cursor  &= APU_BUFFER_MASK;
-        apu->write_cursor &= APU_BUFFER_MASK;
+    unsigned samples = len / sizeof(int16_t);
+    for (unsigned i = 0; i + 1 < samples && available >= 2; i += 2) {
+        out[i] = apu->buffer[read & APU_BUFFER_MASK] * 64;
+        out[i + 1] = apu->buffer[(read + 1) & APU_BUFFER_MASK] * 64;
+        read += 2;
+        available -= 2;
     }
+    atomic_store_explicit(&apu->play_cursor, read, memory_order_release);
 }

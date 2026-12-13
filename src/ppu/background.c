@@ -26,14 +26,6 @@ static inline uint8_t bg_mosaic_v(void) {
     return ((mosaic.b.b0 >> 4) & 0xF) + 1;
 }
 
-static inline uint8_t obj_mosaic_h(void) {
-    return ((mosaic.w >> 8) & 0xF) + 1;
-}
-
-static inline uint8_t obj_mosaic_v(void) {
-    return ((mosaic.w >> 12) & 0xF) + 1;
-}
-
 // x = [R][L] y = [down][up]
 static uint32_t text_map_block(uint8_t size, uint16_t x, uint16_t y) {
     uint32_t right  = (x >> 8) & 1;
@@ -117,8 +109,8 @@ static void draw_affine_bg(uint8_t n) {
     int16_t pd = bg_pd[n].w;
 
     // Reference points are 28-bit signed 20.8 fixed point
-    int32_t x = ((int32_t)bg_refxi[n].w << 4) >> 4;
-    int32_t y = ((int32_t)bg_refyi[n].w << 4) >> 4;
+    int32_t x = (int32_t)((bg_refxi[n].w & 0x07ffffff) - (bg_refxi[n].w & 0x08000000));
+    int32_t y = (int32_t)((bg_refyi[n].w & 0x07ffffff) - (bg_refyi[n].w & 0x08000000));
 
     bg_refxi[n].w += pb;
     bg_refyi[n].w += pd;
@@ -183,103 +175,48 @@ static void draw_tiled_layers(uint8_t mode) {
     }
 }
 
-// Mode 3: one 240x160 frame of 16-bit colours.
-static void draw_mode3(void) {
-    // uint32_t addr = v_count.w * SCREEN_WIDTH * 2;
-    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
-    uint16_t sy = v_count.w;
-
-    if(mos_enb) {
-        uint8_t mv = bg_mosaic_v();
-        sy -= sy % mv;
-    }
-
-    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
-        uint16_t x = sx;
-
-        if(mos_enb) {
-            uint8_t mh = bg_mosaic_h();
-            x -= x % mh;
-        }
-        uint32_t addr = (sy * SCREEN_WIDTH + x) * 2;
-
-        ppu_pixel_t pxl;
-        pxl.color = vram[addr] | (vram[addr + 1] << 8);
-        pxl.layer = LAYER_BG2;
-        pxl.priority = bg[2].ctrl.w & 3;
-        pxl.transparent = false;
-        pxl.semi_transparent = false;
-
-        ppu_submit_pixel(sx, pxl);
-    }
+// Modes 3-5 share BG2's affine transform. Out-of-bitmap samples are
+// transparent even when the tiled-background overflow bit is set.
+static int32_t affine_reference(uint32_t value) {
+    value &= 0x0fffffff;
+    return value & 0x08000000 ? (int32_t)(value | 0xf0000000) : (int32_t)value;
 }
 
-// Mode 4: two 240x160 pages of 8-bit palette indices; DISPCNT bit 4 picks one.
-static void draw_mode4(void) {
-    uint32_t page = (disp_cnt.w >> 4) & 1;
-    // uint32_t addr = page * 0xa000 + v_count.w * SCREEN_WIDTH;
-    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
-    uint16_t sy = v_count.w;
+static void draw_bitmap(uint8_t mode) {
+    unsigned width = mode == 5 ? 160 : 240;
+    unsigned height = mode == 5 ? 128 : 160;
+    unsigned page = mode == 3 ? 0 : ((disp_cnt.w >> 4) & 1) * 0xa000;
+    int16_t pa = bg_pa[2].w, pb = bg_pb[2].w;
+    int16_t pc = bg_pc[2].w, pd = bg_pd[2].w;
+    int32_t ref_x = affine_reference(bg_refxi[2].w);
+    int32_t ref_y = affine_reference(bg_refyi[2].w);
+    bg_refxi[2].w += pb;
+    bg_refyi[2].w += pd;
 
-    if(mos_enb) {
-        uint8_t mv = bg_mosaic_v();
-        sy -= sy % mv;
+    unsigned mosaic_h = 1;
+    if (bg[2].ctrl.w & (1 << 6)) {
+        unsigned rows = v_count.w % bg_mosaic_v();
+        ref_x -= pb * (int32_t)rows;
+        ref_y -= pd * (int32_t)rows;
+        mosaic_h = bg_mosaic_h();
     }
-
-    for (uint16_t sx = 0; sx < SCREEN_WIDTH; sx++) {
-        uint16_t x = sx;
-
-        if(mos_enb) {
-            uint8_t mh = bg_mosaic_h();
-            x -= x % mh;
+    for (int sx = 0; sx < SCREEN_WIDTH; sx++) {
+        int mx = sx - sx % mosaic_h;
+        int32_t x = (ref_x + pa * mx) >> 8;
+        int32_t y = (ref_y + pc * mx) >> 8;
+        if (x < 0 || y < 0 || x >= (int)width || y >= (int)height) continue;
+        unsigned offset = y * width + x;
+        uint16_t color;
+        if (mode == 4) {
+            uint8_t index = vram[page + offset];
+            if (!index) continue;
+            color = ppu_palette_color(index);
+        } else {
+            unsigned addr = page + offset * 2;
+            color = (vram[addr] | (vram[addr + 1] << 8)) & 0x7fff;
         }
-
-        uint32_t addr = page * 0xa000 + (sy * SCREEN_WIDTH + x);
-
-        ppu_pixel_t pxl;
-        pxl.color = ppu_palette_color(vram[addr]);
-        pxl.layer = LAYER_BG2;
-        pxl.priority = bg[2].ctrl.w & 3;
-        pxl.transparent = false;
-        pxl.semi_transparent = false;
-
-        ppu_submit_pixel(sx, pxl);
-    }
-}
-
-// Mode 5: two 160x128 pages of 16-bit colours; DISPCNT bit 4 picks one. The
-// rest of the screen shows the backdrop.
-static void draw_mode5(void) {
-    if (v_count.w >= 128) return;
-
-    uint32_t page = (disp_cnt.w >> 4) & 1;
-    // uint32_t addr = page * 0xa000 + v_count.w * 160 * 2;
-    bool mos_enb = (bg[2].ctrl.w >> 6)&1;
-    uint16_t sy = v_count.w;
-
-    if(mos_enb) {
-        uint8_t mv = bg_mosaic_v();
-        sy -= sy % mv;
-    }
-
-    for (uint16_t sx = 0; sx < 160; sx++) {
-        uint16_t x = sx;
-
-        if(mos_enb) {
-            uint8_t mh = bg_mosaic_h();
-            x -= x % mh;
-        }
-
-        uint32_t addr = page * 0xa000 + (sy * 160 + x) * 2;
-
-        ppu_pixel_t pxl;
-        pxl.color = vram[addr] | (vram[addr + 1] << 8);
-        pxl.layer = LAYER_BG2;
-        pxl.priority = bg[2].ctrl.w & 3;
-        pxl.transparent = false;
-        pxl.semi_transparent = false;
-
-        ppu_submit_pixel(sx, pxl);
+        ppu_submit_pixel(sx, (ppu_pixel_t){color, LAYER_BG2,
+                         bg[2].ctrl.w & 3, false, false});
     }
 }
 
@@ -292,8 +229,8 @@ void render_bg(void) {
         case 0:
         case 1:
         case 2: draw_tiled_layers(mode); break;
-        case 3: draw_mode3();              break;
-        case 4: draw_mode4();              break;
-        case 5: draw_mode5();              break;
+        case 3:
+        case 4:
+        case 5: draw_bitmap(mode);         break;
     }
 }

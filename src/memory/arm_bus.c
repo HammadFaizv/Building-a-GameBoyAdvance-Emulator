@@ -247,7 +247,7 @@ uint32_t arm_readWord(uint32_t address) {
         arm_decode_read(a | 0, 0) <<  0 |
         arm_decode_read(a | 1, 1) <<  8 |
         arm_decode_read(a | 2, 2) << 16 |
-        arm_decode_read(a | 3, 3) << 24;
+        (uint32_t)arm_decode_read(a | 3, 3) << 24;
 
     if (!(a & 0x08000000)) {
         io_open_bus &= ((a >> 24) == 4);
@@ -376,9 +376,8 @@ static void mem_write_eeprom(uint32_t address, uint8_t offset, uint8_t value) {
                     //Perform write to actual EEPROM buffer
                     uint8_t buff_addr = eep_512b ? 1 : 2;
 
-                    uint64_t value = *(uint64_t *)(eeprom_buff + buff_addr);
-
-                    *(uint64_t *)(eeprom + eeprom_addr) = value;
+                    for (unsigned i = 0; i < 8; i++)
+                        eeprom[(eeprom_addr + i) & 0x1fff] = eeprom_buff[buff_addr + i];
                 } else {
                     eeprom_addr_read = eeprom_addr;
                 }
